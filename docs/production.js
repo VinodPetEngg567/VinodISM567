@@ -15,81 +15,227 @@
     achong: { label: 'Achong (1961)', a: 3.82, b: 0.650, c: 1.88 },
   };
 
-  function apiToSg(api) {
-    return 141.5 / (api + 131.5);
-  }
+  const IPR_OIL_MODELS = {
+    vogel: 'Vogel (1968)',
+    composite: 'Composite (Darcy + Vogel)',
+    standing: 'Standing (1970 w/ FE)',
+    wiggins: 'Wiggins (1994 3-Phase)',
+    fetkovich_oil: 'Fetkovich (Oil)',
+  };
 
-  function vogelRate(pRes, pB, pi, pwf) {
+  const VLP_MODELS = {
+    homogeneous: 'Homogeneous (No-Slip)',
+    poettmann_carpenter: 'Poettmann-Carpenter (1952)',
+    hagedorn_brown: 'Hagedorn-Brown (1965)',
+    beggs_brill: 'Beggs & Brill (1973)',
+  };
+
+  function apiToSg(api) { return 141.5 / (api + 131.5); }
+
+  function evalOilIpr(iprModel, pRes, pB, pi, qMaxBase, pwf, fe, fetkC, nExp) {
     if (pwf >= pRes) return 0;
-    if (pB >= pRes) {
-      const qMax = (pi * pRes) / 1.8;
+    if (iprModel === 'vogel') {
       const r = pwf / pRes;
-      return qMax * (1 - 0.2 * r - 0.8 * r * r);
+      return Math.max(0, qMaxBase * (1 - 0.2 * r - 0.8 * r * r));
+    }
+    if (iprModel === 'wiggins') {
+      const r = pwf / pRes;
+      return Math.max(0, qMaxBase * (1 - 0.52 * r - 0.48 * r * r));
+    }
+    if (iprModel === 'standing') {
+      const d = 1 - pwf / pRes;
+      const dEff = fe > 1.0 ? Math.min(d, 1.8 / (1.6 * Math.max(0.1, fe))) : d;
+      return Math.max(0, qMaxBase * (1.8 * fe * dEff - 0.8 * fe * fe * dEff * dEff));
+    }
+    if (iprModel === 'fetkovich_oil') {
+      return Math.max(0, fetkC * ((pRes * pRes - pwf * pwf) ** nExp));
+    }
+    if (pB >= pRes) {
+      const r = pwf / pRes;
+      return Math.max(0, qMaxBase * (1 - 0.2 * r - 0.8 * r * r));
     }
     const qb = pi * (pRes - pB);
-    if (pwf >= pB) return pi * (pRes - pwf);
+    if (pwf >= pB) return Math.max(0, pi * (pRes - pwf));
     const qvMax = (pi * pB) / 1.8;
     const r = pwf / pB;
-    return qb + qvMax * (1 - 0.2 * r - 0.8 * r * r);
+    return Math.max(0, qb + qvMax * (1 - 0.2 * r - 0.8 * r * r));
   }
 
-  function calculateOilIpr({ pResPsia, pwfTargetPsia, testRateStbD, testPwfPsia, pBubblePsia = null, whpPsia = null, tvdFt = null, fluidGradPsiFt = 0.35, frictionCoeff = 2e-5, points = 30 }) {
+  function vlpPwfSingle(vlpModel, qStbD, whpPsia, tvdFt, mdFt, tubingIdIn, glrScfStb, oilSg, waterCut, gasSg, pAvgHint) {
+    const dFt = tubingIdIn / 12.0;
+    const areaFt2 = (Math.PI * dFt * dFt) / 4.0;
+    const mixSg = (1 - waterCut) * oilSg + waterCut * 1.03;
+    const rhoL = mixSg * 62.42796;
+    const pMid = Math.max(50, 0.5 * (whpPsia + pAvgHint));
+    const tMidR = 610.0, zMid = 0.90;
+    const rhoG = (pMid * gasSg * 28.967) / (zMid * 10.731577 * tMidR);
+    const bgRcfScf = (14.696 / 519.67) * (zMid * tMidR / pMid);
+
+    const vSl = ((qStbD * 5.614583333333333) / 86400.0) / areaFt2;
+    const vSg = ((qStbD * glrScfStb * bgRcfScf) / 86400.0) / areaFt2;
+    const vM = Math.max(1e-4, vSl + vSg);
+    const lamL = Math.max(0.01, Math.min(1.0, vSl / vM));
+    const sinTheta = Math.max(0.1, Math.min(1.0, tvdFt / Math.max(tvdFt, mdFt)));
+    const thetaDeg = (Math.asin(sinTheta) * 180) / Math.PI;
+
+    if (vlpModel === 'homogeneous') {
+      const rhoM = lamL * rhoL + (1 - lamL) * rhoG;
+      return { pwf: whpPsia + (rhoM * tvdFt) / 144 + (0.022 * (mdFt / dFt) * rhoM * vM * vM) / (2 * 32.174 * 144), regime: 'No-Slip Homogeneous' };
+    }
+    if (vlpModel === 'poettmann_carpenter') {
+      const massRate = qStbD * (mixSg * 350.5 + glrScfStb * 0.0764 * gasSg);
+      const dvRho = Math.max(1e4, massRate / Math.max(0.05, dFt));
+      const fPc = Math.max(0.005, Math.min(0.06, 1.45 * (dvRho ** -0.35)));
+      const rhoM = lamL * rhoL + (1 - lamL) * rhoG;
+      return { pwf: whpPsia + (rhoM * tvdFt) / 144 + (4 * fPc * (mdFt / dFt) * rhoM * vM * vM) / (2 * 32.174 * 144), regime: 'Vertical Empirical' };
+    }
+    if (vlpModel === 'hagedorn_brown') {
+      const nLv = 1.938 * vSl * ((rhoL / 30.0) ** 0.25);
+      const nGv = 1.938 * vSg * ((rhoL / 30.0) ** 0.25);
+      const slipBoost = 0.14 + 0.30 * Math.exp(-Math.max(0, nGv) / 6.0);
+      const hl = Math.max(lamL, Math.min(1.0, lamL + slipBoost * (1 - lamL) * Math.exp(-0.08 * nLv)));
+      const rhoS = hl * rhoL + (1 - hl) * rhoG;
+      const rhoNs = lamL * rhoL + (1 - lamL) * rhoG;
+      const dpFric = (0.021 * (mdFt / dFt) * ((rhoNs * rhoNs) / Math.max(1, rhoS)) * vM * vM) / (2 * 32.174 * 144);
+      return { pwf: whpPsia + (rhoS * tvdFt) / 144 + dpFric, regime: `Slip Holdup (HL=${hl.toFixed(2)})` };
+    }
+
+    // Beggs & Brill (1973)
+    const nFr = (vM * vM) / (32.174 * dFt);
+    const l1 = 316.0 * (lamL ** 0.302);
+    const l2 = 0.0009252 * (lamL ** -2.4684);
+    const l3 = 0.10 * (lamL ** -1.4516);
+    const l4 = 0.5 * (lamL ** -6.738);
+    let regime, ac, bc, cc;
+    if ((lamL < 0.01 && nFr < l1) || (lamL >= 0.01 && nFr < l2)) { regime = 'Segregated'; ac = 0.980; bc = 0.4846; cc = 0.0868; }
+    else if ((lamL < 0.4 && nFr > l3 && nFr <= l1) || (lamL >= 0.4 && nFr > l3 && nFr <= l4)) { regime = 'Distributed'; ac = 1.065; bc = 0.5824; cc = 0.0609; }
+    else if (lamL >= 0.01 && nFr >= l2 && nFr <= l3) { regime = 'Transition'; ac = 0.845; bc = 0.5351; cc = 0.0173; }
+    else { regime = 'Intermittent'; ac = 0.845; bc = 0.5351; cc = 0.0173; }
+
+    const hl0 = Math.max(lamL, Math.min(1.0, (ac * (lamL ** bc)) / Math.max(1e-4, nFr ** cc)));
+    const sin18 = Math.sin((1.8 * thetaDeg * Math.PI) / 180);
+    const psi = 1.0 + 0.30 * (sin18 - 0.333 * (sin18 ** 3));
+    const hlTheta = Math.max(lamL, Math.min(1.0, hl0 * psi));
+    const rhoS = hlTheta * rhoL + (1 - hlTheta) * rhoG;
+    const rhoNs = lamL * rhoL + (1 - lamL) * rhoG;
+    const y = Math.max(1e-3, lamL / Math.max(1e-4, hlTheta * hlTheta));
+    const lnY = Math.log(y);
+    let sExp = 0;
+    if (y > 1.0 && y < 1.2) sExp = Math.log(2.2 * y - 1.2);
+    else {
+      const den = -0.0523 + 3.182 * lnY - 0.8725 * lnY * lnY + 0.01853 * (lnY ** 4);
+      sExp = Math.abs(den) > 0.1 ? lnY / den : 0;
+    }
+    sExp = Math.max(-0.5, Math.min(2.0, sExp));
+    const fTp = 0.020 * Math.exp(sExp);
+    const dpFric = (fTp * (mdFt / dFt) * rhoNs * vM * vM) / (2 * 32.174 * 144);
+    return { pwf: whpPsia + (rhoS * tvdFt) / 144 + dpFric, regime: `${regime} (HL=${hlTheta.toFixed(2)})` };
+  }
+
+  function computeVlpCurve({ vlpModel, qMax, whpPsia, tvdFt, mdFt = null, tubingIdIn = 2.441, glrScfStb = 600, oilSg = 0.85, waterCut = 0.15, gasSg = 0.70, pResHint = 3000, points = 24 }) {
+    const effMd = mdFt === null || mdFt === undefined ? tvdFt : Math.max(tvdFt, mdFt);
+    const curve = [];
+    let lastRegime = '';
+    for (let i = 0; i <= points; i++) {
+      const q = qMax * (i / Math.max(1, points));
+      const res = vlpPwfSingle(vlpModel, q, whpPsia, tvdFt, effMd, tubingIdIn, glrScfStb, oilSg, waterCut, gasSg, pResHint);
+      curve.push({ rate: q, pwfPsia: res.pwf });
+      if (i === Math.floor(points / 2)) lastRegime = res.regime;
+    }
+    return { curve, regime: lastRegime };
+  }
+
+  function calculateOilIpr({
+    pResPsia, pwfTargetPsia, testRateStbD, testPwfPsia, pBubblePsia = null,
+    iprModel = 'vogel', flowEfficiency = 1.0, nExp = 0.85,
+    whpPsia = null, tvdFt = null, mdFt = null, tubingIdIn = 2.441,
+    glrScfStb = 600, waterCut = 0.15, oilSg = 0.85, gasSg = 0.70,
+    vlpModel = 'beggs_brill', compareVlps = false, points = 30,
+  }) {
     if (pResPsia <= 0 || testRateStbD <= 0) throw new Error('Reservoir pressure and test rate must be > 0.');
     if (testPwfPsia < 0 || testPwfPsia >= pResPsia) throw new Error('Test Pwf must satisfy 0 <= test Pwf < Pres.');
     if (pwfTargetPsia < 0 || pwfTargetPsia > pResPsia) throw new Error('Target Pwf must be between 0 and Pres.');
+    if (!IPR_OIL_MODELS[iprModel]) throw new Error(`Unsupported IPR model: ${iprModel}`);
+    if (!VLP_MODELS[vlpModel]) throw new Error(`Unsupported VLP model: ${vlpModel}`);
 
     const pb = pBubblePsia === null ? pResPsia : Math.min(pBubblePsia, pResPsia);
-    let model, pi, qMax;
-    if (pb >= pResPsia) {
-      model = 'Vogel (Saturated)';
+    let pi = null, qMaxBase = 0, fetkC = 0;
+
+    if (iprModel === 'vogel') {
       const rt = testPwfPsia / pResPsia;
-      qMax = testRateStbD / (1 - 0.2 * rt - 0.8 * rt * rt);
-      pi = (1.8 * qMax) / pResPsia;
+      qMaxBase = testRateStbD / (1 - 0.2 * rt - 0.8 * rt * rt);
+      pi = (1.8 * qMaxBase) / pResPsia;
+    } else if (iprModel === 'wiggins') {
+      const rt = testPwfPsia / pResPsia;
+      qMaxBase = testRateStbD / (1 - 0.52 * rt - 0.48 * rt * rt);
+      pi = (1.48 * qMaxBase) / pResPsia;
+    } else if (iprModel === 'standing') {
+      const dt = 1 - testPwfPsia / pResPsia;
+      const denom = Math.max(1e-6, 1.8 * flowEfficiency * dt - 0.8 * flowEfficiency * flowEfficiency * dt * dt);
+      qMaxBase = testRateStbD / denom;
+      pi = (1.8 * qMaxBase * flowEfficiency) / pResPsia;
+    } else if (iprModel === 'fetkovich_oil') {
+      fetkC = testRateStbD / ((pResPsia * pResPsia - testPwfPsia * testPwfPsia) ** nExp);
+      qMaxBase = fetkC * ((pResPsia * pResPsia) ** nExp);
     } else {
-      model = 'Composite (Darcy + Vogel)';
-      if (testPwfPsia >= pb) pi = testRateStbD / (pResPsia - testPwfPsia);
-      else {
-        const rt = testPwfPsia / pb;
-        pi = testRateStbD / ((pResPsia - pb) + (pb / 1.8) * (1 - 0.2 * rt - 0.8 * rt * rt));
+      if (pb >= pResPsia) {
+        const rt = testPwfPsia / pResPsia;
+        qMaxBase = testRateStbD / (1 - 0.2 * rt - 0.8 * rt * rt);
+        pi = (1.8 * qMaxBase) / pResPsia;
+      } else {
+        if (testPwfPsia >= pb) pi = testRateStbD / (pResPsia - testPwfPsia);
+        else {
+          const rt = testPwfPsia / pb;
+          pi = testRateStbD / ((pResPsia - pb) + (pb / 1.8) * (1 - 0.2 * rt - 0.8 * rt * rt));
+        }
+        qMaxBase = evalOilIpr('composite', pResPsia, pb, pi, 0, 0, flowEfficiency, 0, nExp);
       }
-      qMax = vogelRate(pResPsia, pb, pi, 0);
     }
 
-    const operatingRate = vogelRate(pResPsia, pb, pi, pwfTargetPsia);
+    const aofRate = evalOilIpr(iprModel, pResPsia, pb, pi || 0, qMaxBase, 0, flowEfficiency, fetkC, nExp);
+    const operatingRate = evalOilIpr(iprModel, pResPsia, pb, pi || 0, qMaxBase, pwfTargetPsia, flowEfficiency, fetkC, nExp);
     const iprCurve = [];
     for (let i = 0; i <= points; i++) {
       const pwf = pResPsia * (1 - i / points);
-      iprCurve.push({ pwfPsia: pwf, rate: vogelRate(pResPsia, pb, pi, pwf) });
+      iprCurve.push({ pwfPsia: pwf, rate: evalOilIpr(iprModel, pResPsia, pb, pi || 0, qMaxBase, pwf, flowEfficiency, fetkC, nExp) });
     }
 
-    let vlpCurve = null, nodalRate = null, nodalPwfPsia = null;
+    let vlpCurve = null, vlpComparison = null, nodalRate = null, nodalPwfPsia = null, flowRegime = null;
     if (whpPsia !== null && tvdFt !== null && whpPsia >= 0 && tvdFt > 0) {
-      const pHyd = whpPsia + fluidGradPsiFt * tvdFt;
-      vlpCurve = [];
-      for (let i = 0; i <= points; i++) {
-        const q = qMax * (i / points);
-        vlpCurve.push({ rate: q, pwfPsia: pHyd + frictionCoeff * q * q * (tvdFt / 1000) });
+      const vRes = computeVlpCurve({ vlpModel, qMax: aofRate, whpPsia, tvdFt, mdFt, tubingIdIn, glrScfStb, oilSg, waterCut, gasSg, pResHint: pResPsia, points });
+      vlpCurve = vRes.curve;
+      flowRegime = vRes.regime;
+      if (compareVlps) {
+        vlpComparison = {};
+        for (const k of Object.keys(VLP_MODELS)) {
+          vlpComparison[k] = computeVlpCurve({ vlpModel: k, qMax: aofRate, whpPsia, tvdFt, mdFt, tubingIdIn, glrScfStb, oilSg, waterCut, gasSg, pResHint: pResPsia, points }).curve;
+        }
       }
-      if (pHyd < pResPsia) {
-        let lo = 0, hi = qMax;
-        for (let iter = 0; iter < 50; iter++) {
+      const effMd = mdFt === null || mdFt === undefined ? tvdFt : Math.max(tvdFt, mdFt);
+      const pVlp0 = vlpPwfSingle(vlpModel, 0, whpPsia, tvdFt, effMd, tubingIdIn, glrScfStb, oilSg, waterCut, gasSg, pResPsia).pwf;
+      if (pVlp0 < pResPsia) {
+        let lo = 0, hi = aofRate;
+        for (let iter = 0; iter < 46; iter++) {
           const mid = 0.5 * (lo + hi);
           let pLo = 0, pHi = pResPsia;
-          for (let j = 0; j < 36; j++) {
+          for (let j = 0; j < 32; j++) {
             const pm = 0.5 * (pLo + pHi);
-            if (vogelRate(pResPsia, pb, pi, pm) > mid) pLo = pm;
+            if (evalOilIpr(iprModel, pResPsia, pb, pi || 0, qMaxBase, pm, flowEfficiency, fetkC, nExp) > mid) pLo = pm;
             else pHi = pm;
           }
           const pIpr = 0.5 * (pLo + pHi);
-          const pVlp = pHyd + frictionCoeff * mid * mid * (tvdFt / 1000);
+          const pVlp = vlpPwfSingle(vlpModel, mid, whpPsia, tvdFt, effMd, tubingIdIn, glrScfStb, oilSg, waterCut, gasSg, pResPsia).pwf;
           if (pIpr > pVlp) lo = mid;
           else hi = mid;
         }
         nodalRate = 0.5 * (lo + hi);
-        nodalPwfPsia = pHyd + frictionCoeff * nodalRate * nodalRate * (tvdFt / 1000);
+        const nr = vlpPwfSingle(vlpModel, nodalRate, whpPsia, tvdFt, effMd, tubingIdIn, glrScfStb, oilSg, waterCut, gasSg, pResPsia);
+        nodalPwfPsia = nr.pwf;
+        flowRegime = nr.regime;
       }
     }
-    return { model, aofRate: qMax, operatingRate, productivityIndex: pi, nodalRate, nodalPwfPsia, iprCurve, vlpCurve };
+
+    return { model: IPR_OIL_MODELS[iprModel], aofRate, operatingRate, productivityIndex: pi, nodalRate, nodalPwfPsia, vlpModel: vlpCurve ? VLP_MODELS[vlpModel] : null, flowRegime, iprCurve, vlpCurve, vlpComparison };
   }
 
   function calculateGasIprFetkovich({ pResPsia, pwfTargetPsia, testRateMscfD, testPwfPsia, nExp = 0.85, points = 30 }) {
@@ -104,7 +250,7 @@
       const pwf = pResPsia * (1 - i / points);
       iprCurve.push({ pwfPsia: pwf, rate: c * (Math.max(0, pResPsia ** 2 - pwf ** 2) ** nExp) });
     }
-    return { model: `Fetkovich Gas (n=${nExp.toFixed(2)})`, aofRate, operatingRate, productivityIndex: null, nodalRate: null, nodalPwfPsia: null, iprCurve, vlpCurve: null };
+    return { model: `Fetkovich Gas (n=${nExp.toFixed(2)})`, aofRate, operatingRate, productivityIndex: null, nodalRate: null, nodalPwfPsia: null, vlpModel: null, flowRegime: null, iprCurve, vlpCurve: null, vlpComparison: null };
   }
 
   function calculateChoke({ solveFor, correlation = 'gilbert', whpPsia = 500, liquidRateStbD = 800, glrScfStb = 600, choke64ths = 32 }) {
@@ -131,7 +277,6 @@
     }));
     const curve = [];
     for (let s = 8; s <= 64; s += 4) curve.push({ choke64ths: s, rateStbD: (pOut * (s ** sp.c)) / (sp.a * (glrScfStb ** sp.b)) });
-
     return { solveFor, correlation: sp.label, whpPsia: pOut, liquidRateStbD: qOut, choke64ths: sOut, chokeIn: sOut / 64, chokeMm: (sOut / 64) * 25.4, comparison, curve };
   }
 
@@ -204,5 +349,9 @@
     };
   }
 
-  return { CHOKE_CORRELATIONS, calculateOilIpr, calculateGasIprFetkovich, calculateChoke, calculateProductionAndTubing, sizeTwoPhaseSeparator };
+  return {
+    CHOKE_CORRELATIONS, IPR_OIL_MODELS, VLP_MODELS,
+    calculateOilIpr, calculateGasIprFetkovich, computeVlpCurve,
+    calculateChoke, calculateProductionAndTubing, sizeTwoPhaseSeparator,
+  };
 });

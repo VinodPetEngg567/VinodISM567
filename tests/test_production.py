@@ -1,6 +1,8 @@
 import pytest
 
 from petrocalc.production import (
+    IPR_OIL_MODELS,
+    VLP_MODELS,
     calculate_choke,
     calculate_gas_ipr_fetkovich,
     calculate_oil_ipr,
@@ -9,21 +11,30 @@ from petrocalc.production import (
 )
 
 
-def test_oil_ipr_vogel_and_composite():
-    vog = calculate_oil_ipr(
-        p_res_psia=3000.0, pwf_target_psia=1500.0, test_rate_stb_d=500.0,
-        test_pwf_psia=2000.0, whp_psia=300.0, tvd_ft=6000.0,
+@pytest.mark.parametrize("ipr_key", list(IPR_OIL_MODELS.keys()))
+def test_all_five_oil_ipr_models(ipr_key):
+    res = calculate_oil_ipr(
+        p_res_psia=3200.0, pwf_target_psia=1600.0, test_rate_stb_d=600.0,
+        test_pwf_psia=2400.0, p_bubble_psia=2600.0, ipr_model=ipr_key,
+        flow_efficiency=0.85, n_exp=0.85,
+        whp_psia=300.0, tvd_ft=6500.0, vlp_model="beggs_brill", compare_vlps=True,
     )
-    assert vog.model == "Vogel (Saturated)"
-    assert vog.aof_rate > 500.0
-    assert vog.nodal_rate is not None and 0.0 < vog.nodal_rate < vog.aof_rate
+    assert res.aof_rate > 600.0
+    assert res.operating_rate > 0.0
+    assert res.vlp_comparison is not None and len(res.vlp_comparison) == 4
 
-    comp = calculate_oil_ipr(
-        p_res_psia=3500.0, pwf_target_psia=1500.0, test_rate_stb_d=600.0,
-        test_pwf_psia=2800.0, p_bubble_psia=2400.0,
+
+@pytest.mark.parametrize("vlp_key", list(VLP_MODELS.keys()))
+def test_all_four_vlp_models_nodal(vlp_key):
+    res = calculate_oil_ipr(
+        p_res_psia=3400.0, pwf_target_psia=1600.0, test_rate_stb_d=700.0,
+        test_pwf_psia=2400.0, p_bubble_psia=2600.0, ipr_model="composite",
+        whp_psia=280.0, tvd_ft=6800.0, md_ft=7400.0, tubing_id_in=2.441,
+        glr_scf_stb=800.0, vlp_model=vlp_key,
     )
-    assert comp.model == "Composite (Darcy + Vogel)"
-    assert comp.productivity_index == pytest.approx(600.0 / 700.0)
+    assert res.nodal_rate is not None and 0.0 < res.nodal_rate < res.aof_rate
+    assert res.nodal_pwf_psia is not None and 280.0 < res.nodal_pwf_psia < 3400.0
+    assert res.flow_regime is not None
 
 
 def test_gas_ipr_fetkovich():

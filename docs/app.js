@@ -1351,11 +1351,12 @@
     },
     drilling: {
       title: 'Drilling Engineering Calculators',
-      desc: 'Hydraulics/ECD, Well Control Kill Sheet, Mud Weight Mixing, and Directional Survey (Minimum Curvature) mirrored in <code>petrocalc/drilling</code>.',
+      desc: 'Hydraulics/ECD, Well Control Kill Sheet, Multi-Additive Mud Mixing, Primary Cementing, and Directional Survey mirrored in <code>petrocalc/drilling</code>.',
       tabs: [
         { id: 'hydraulics', label: 'Hydraulics & ECD' },
         { id: 'well-control', label: 'Well Control / Kill Sheet' },
-        { id: 'mud-mixing', label: 'Mud Weight & Mixing' },
+        { id: 'mud-mixing', label: 'Mud Weight & Additives' },
+        { id: 'cementing', label: 'Cementing' },
         { id: 'directional', label: 'Directional Survey' },
       ],
     },

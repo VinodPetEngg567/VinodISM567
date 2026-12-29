@@ -2,9 +2,11 @@ import pytest
 
 from petrocalc.drilling import (
     blend_two_muds,
+    calculate_cement_job,
     calculate_hydraulics,
     calculate_kill_sheet,
     dilute_mud,
+    formulate_mud_recipe,
     minimum_curvature_survey,
     weight_up_mud,
 )
@@ -36,16 +38,45 @@ def test_kill_sheet_calculations():
     assert res.step_down[-1]["drillpipe_psi"] == pytest.approx(660.0)
 
 
-def test_mud_mixing():
+def test_mud_mixing_and_multi_additive_recipe():
     wu = weight_up_mud(500.0, 10.0, 12.0, agent="barite")
     assert wu["sacks_per_100bbl"] == pytest.approx(1470.0 * 2.0 / 23.0)
     assert wu["final_vol_bbl"] > 500.0
+
+    wu_ca = weight_up_mud(500.0, 9.0, 11.0, agent="caco3")
+    assert wu_ca["sack_lb"] == 50.0
+    assert wu_ca["actual_sacks"] > wu_ca["total_sacks_100lb"]
 
     dil = dilute_mud(500.0, 12.0, 10.0, diluent_mw_ppg=8.33)
     assert dil["added_vol_bbl"] > 0.0
 
     mix = blend_two_muds(300.0, 10.0, 200.0, 15.0)
     assert mix["blended_mw_ppg"] == pytest.approx(12.0)
+
+    recipe = formulate_mud_recipe([
+        {"additive": "fresh_water", "amount": 400.0},
+        {"additive": "bentonite", "amount": 8000.0},
+        {"additive": "barite", "amount": 45000.0},
+        {"additive": "caco3", "amount": 5000.0},
+    ])
+    assert recipe["final_mw_ppg"] > 10.0
+    assert recipe["total_solids_vol_pct"] + recipe["total_liquid_vol_pct"] == pytest.approx(100.0)
+    assert len(recipe["breakdown"]) == 4
+
+
+def test_primary_cementing_job():
+    cem = calculate_cement_job(
+        md_ft=9500.0, tvd_ft=9000.0, prev_shoe_md_ft=6000.0, toc_md_ft=4500.0,
+        tail_length_ft=1500.0, shoe_track_ft=80.0,
+        hole_id_in=12.25, prev_csg_id_in=12.415, csg_od_in=9.625, csg_id_in=8.681,
+        excess_pct=25.0, lead_yield_ft3_sk=1.55, lead_density_ppg=13.5,
+        tail_yield_ft3_sk=1.15, tail_density_ppg=15.8, disp_fluid_ppg=10.0,
+    )
+    assert cem["lead_vol_bbl"] > 0.0
+    assert cem["tail_vol_bbl"] > cem["shoe_track_bbl"]
+    assert cem["total_sacks"] == pytest.approx(cem["lead_sacks"] + cem["tail_sacks"])
+    assert cem["disp_vol_bbl"] > 0.0
+    assert cem["lift_pressure_psi"] > 0.0
 
 
 def test_minimum_curvature_vertical_and_deviated():

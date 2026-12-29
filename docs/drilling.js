@@ -8,9 +8,25 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
+  const CUFT_PER_BBL = 5.614583333333333;
+  const LB_PER_BBL_WATER = 42.0 * 8.3454;
+
   const WEIGHTING_AGENTS = {
-    barite: { sg: 4.20, ppg: 35.0, factor100bbl: 1470.0, label: 'Barite (SG 4.20)' },
-    hematite: { sg: 5.05, ppg: 42.1, factor100bbl: 1768.0, label: 'Hematite (SG 5.05)' },
+    barite: { sg: 4.20, ppg: 35.0, factor100bbl: 1470.0, sackLb: 100.0, label: 'Barite (SG 4.20)' },
+    hematite: { sg: 5.05, ppg: 42.1, factor100bbl: 1768.0, sackLb: 100.0, label: 'Hematite (SG 5.05)' },
+    caco3: { sg: 2.70, ppg: 22.5, factor100bbl: 945.0, sackLb: 50.0, label: 'Calcium Carbonate (SG 2.70)' },
+  };
+
+  const MUD_ADDITIVES = {
+    fresh_water: { label: 'Fresh Water', kind: 'water', sg: 1.00, ppg: 8.34, unit: 'bbl' },
+    kcl_brine: { label: 'KCl Brine (10%)', kind: 'water', sg: 1.06, ppg: 8.85, unit: 'bbl' },
+    cacl2_brine: { label: 'CaCl₂ Brine (20%)', kind: 'water', sg: 1.18, ppg: 9.85, unit: 'bbl' },
+    diesel: { label: 'Diesel / Base Oil', kind: 'oil', sg: 0.84, ppg: 7.01, unit: 'bbl' },
+    barite: { label: 'Barite (API)', kind: 'weighting', sg: 4.20, ppg: 35.05, unit: 'lb', sackLb: 100.0 },
+    hematite: { label: 'Hematite', kind: 'weighting', sg: 5.05, ppg: 42.14, unit: 'lb', sackLb: 100.0 },
+    caco3: { label: 'CaCO₃ (Bridging)', kind: 'solid', sg: 2.70, ppg: 22.53, unit: 'lb', sackLb: 50.0 },
+    bentonite: { label: 'Bentonite (Gel)', kind: 'solid', sg: 2.60, ppg: 21.70, unit: 'lb', sackLb: 100.0 },
+    nacl: { label: 'Salt (NaCl)', kind: 'solid', sg: 2.16, ppg: 18.03, unit: 'lb', sackLb: 50.0 },
   };
 
   function calculateHydraulics({
@@ -102,8 +118,9 @@
 
     const sacksPer100bbl = (spec.factor100bbl * (targetMwPpg - initialMwPpg)) / (spec.ppg - targetMwPpg);
     const totalSacks100lb = sacksPer100bbl * (initialVolBbl / 100.0);
+    const totalMassLb = totalSacks100lb * 100.0;
     const volumeIncreaseBbl = initialVolBbl * (targetMwPpg - initialMwPpg) / (spec.ppg - targetMwPpg);
-    return { agent: spec.label, sacksPer100bbl, totalSacks100lb, totalMassLb: totalSacks100lb * 100, volumeIncreaseBbl, finalVolBbl: initialVolBbl + volumeIncreaseBbl };
+    return { agent: spec.label, sacksPer100bbl, totalSacks100lb, actualSacks: totalMassLb / spec.sackLb, sackLb: spec.sackLb, totalMassLb, volumeIncreaseBbl, finalVolBbl: initialVolBbl + volumeIncreaseBbl };
   }
 
   function diluteMud(initialVolBbl, initialMwPpg, targetMwPpg, diluentMwPpg = 8.33) {
@@ -117,6 +134,129 @@
     if (vol1Bbl < 0 || vol2Bbl < 0 || vol1Bbl + vol2Bbl <= 0) throw new Error('Mud volumes must be >= 0 with positive total.');
     const finalVolBbl = vol1Bbl + vol2Bbl;
     return { finalVolBbl, blendedMwPpg: (vol1Bbl * mw1Ppg + vol2Bbl * mw2Ppg) / finalVolBbl };
+  }
+
+  function formulateMudRecipe(components) {
+    if (!Array.isArray(components) || !components.length) throw new Error('Add at least one base fluid or additive component.');
+    let totalVolBbl = 0, totalMassLb = 0;
+    const volByKind = { water: 0, oil: 0, weighting: 0, solid: 0 };
+    const breakdown = [];
+
+    for (const row of components) {
+      const key = String(row.additive);
+      const amount = Number(row.amount);
+      const spec = MUD_ADDITIVES[key];
+      if (!spec) throw new Error(`Unknown additive: ${key}`);
+      if (!Number.isFinite(amount) || amount < 0) throw new Error(`Amount must be >= 0 for ${key}.`);
+      if (amount === 0) continue;
+
+      let volBbl, massLb, sacks = 0;
+      if (spec.unit === 'bbl') {
+        volBbl = amount;
+        massLb = amount * 42.0 * spec.ppg;
+      } else {
+        massLb = amount;
+        volBbl = massLb / (spec.sg * LB_PER_BBL_WATER);
+        sacks = massLb / (spec.sackLb || 100.0);
+      }
+      totalVolBbl += volBbl;
+      totalMassLb += massLb;
+      volByKind[spec.kind] += volBbl;
+      breakdown.push({ key, label: spec.label, kind: spec.kind, sg: spec.sg, amount, unit: spec.unit, volBbl, massLb, sacks });
+    }
+
+    if (totalVolBbl <= 0) throw new Error('Total formulation volume must be > 0.');
+    const finalMwPpg = totalMassLb / (totalVolBbl * 42.0);
+    const finalSg = finalMwPpg / 8.3454;
+    const liqVol = volByKind.water + volByKind.oil;
+    const solVol = volByKind.weighting + volByKind.solid;
+    const oilPctLiq = liqVol > 0 ? (volByKind.oil / liqVol) * 100 : 0;
+    const waterPctLiq = liqVol > 0 ? (volByKind.water / liqVol) * 100 : 0;
+
+    breakdown.forEach((b) => {
+      b.volPct = (b.volBbl / totalVolBbl) * 100;
+      b.massPct = (b.massLb / totalMassLb) * 100;
+    });
+
+    return {
+      finalVolBbl: totalVolBbl, totalMassLb, finalMwPpg, finalSg,
+      waterVolPct: (volByKind.water / totalVolBbl) * 100,
+      oilVolPct: (volByKind.oil / totalVolBbl) * 100,
+      weightingVolPct: (volByKind.weighting / totalVolBbl) * 100,
+      otherSolidVolPct: (volByKind.solid / totalVolBbl) * 100,
+      totalSolidsVolPct: (solVol / totalVolBbl) * 100,
+      totalLiquidVolPct: (liqVol / totalVolBbl) * 100,
+      owrLabel: volByKind.oil > 0 ? `${Math.round(oilPctLiq)}/${Math.round(waterPctLiq)}` : '0/100 (WBM)',
+      breakdown,
+    };
+  }
+
+  function annularIntervalBbl(topMd, botMd, prevShoeMd, capCased, capOh, excessFrac) {
+    if (botMd <= topMd) return { casedFt: 0, ohFt: 0, volBbl: 0 };
+    const casedBot = Math.min(botMd, Math.max(topMd, prevShoeMd));
+    const casedFt = Math.max(0, casedBot - topMd);
+    const ohTop = Math.max(topMd, prevShoeMd);
+    const ohFt = Math.max(0, botMd - ohTop);
+    return { casedFt, ohFt, volBbl: casedFt * capCased + ohFt * capOh * (1 + excessFrac) };
+  }
+
+  function calculateCementJob({
+    mdFt, tvdFt, prevShoeMdFt, tocMdFt, tailLengthFt, shoeTrackFt,
+    holeIdIn, prevCsgIdIn, csgOdIn, csgIdIn,
+    excessPct = 25, leadYieldFt3Sk = 1.55, leadDensityPpg = 13.5, leadWaterGalSk = 7.5,
+    tailYieldFt3Sk = 1.15, tailDensityPpg = 15.8, tailWaterGalSk = 5.0,
+    dispFluidPpg = 10.0, pumpRateBpm = 5.0, pumpOutputBblStk = 0.117,
+  }) {
+    if (mdFt <= 0 || tvdFt <= 0 || tvdFt > mdFt * 1.001) throw new Error('Require 0 < TVD <= MD.');
+    if (holeIdIn <= csgOdIn || prevCsgIdIn <= csgOdIn || csgOdIn <= csgIdIn || csgIdIn <= 0) {
+      throw new Error('Require hole ID > casing OD, previous casing ID > casing OD, and casing OD > ID > 0.');
+    }
+    if (tocMdFt < 0 || tocMdFt >= mdFt) throw new Error('Require 0 <= TOC < MD.');
+    if (tailLengthFt < 0 || shoeTrackFt < 0 || shoeTrackFt >= mdFt) throw new Error('Invalid tail length or shoe track length.');
+    if (leadYieldFt3Sk <= 0 || tailYieldFt3Sk <= 0 || pumpRateBpm <= 0 || pumpOutputBblStk <= 0) {
+      throw new Error('Slurry yields, pump rate, and pump output must be > 0.');
+    }
+
+    const capOh = (holeIdIn ** 2 - csgOdIn ** 2) / 1029.4;
+    const capCased = (prevCsgIdIn ** 2 - csgOdIn ** 2) / 1029.4;
+    const capCsg = (csgIdIn ** 2) / 1029.4;
+    const excessFrac = Math.max(0, excessPct) / 100.0;
+
+    const tailTopMdFt = Math.max(tocMdFt, mdFt - tailLengthFt);
+    const leadSeg = annularIntervalBbl(tocMdFt, tailTopMdFt, prevShoeMdFt, capCased, capOh, excessFrac);
+    const tailSeg = annularIntervalBbl(tailTopMdFt, mdFt, prevShoeMdFt, capCased, capOh, excessFrac);
+
+    const shoeTrackBbl = shoeTrackFt * capCsg;
+    const leadVolBbl = leadSeg.volBbl;
+    const tailVolBbl = tailSeg.volBbl + shoeTrackBbl;
+    const leadFt3 = leadVolBbl * CUFT_PER_BBL;
+    const tailFt3 = tailVolBbl * CUFT_PER_BBL;
+    const leadSacks = leadFt3 / leadYieldFt3Sk;
+    const tailSacks = tailFt3 / tailYieldFt3Sk;
+    const totalSacks = leadSacks + tailSacks;
+    const leadWaterBbl = (leadSacks * leadWaterGalSk) / 42.0;
+    const tailWaterBbl = (tailSacks * tailWaterGalSk) / 42.0;
+    const totalWaterBbl = leadWaterBbl + tailWaterBbl;
+
+    const dispVolBbl = Math.max(0, mdFt - shoeTrackFt) * capCsg;
+    const dispStrokes = dispVolBbl / pumpOutputBblStk;
+    const totalSlurryBbl = leadVolBbl + tailVolBbl;
+    const totalPumpTimeMin = (totalSlurryBbl + dispVolBbl) / pumpRateBpm;
+
+    const vf = tvdFt / mdFt;
+    const leadLenFt = Math.max(0, tailTopMdFt - tocMdFt);
+    const tailLenFt = Math.max(0, mdFt - tailTopMdFt);
+    const pAnnTdPsi = 0.052 * vf * (tocMdFt * dispFluidPpg + leadLenFt * leadDensityPpg + tailLenFt * tailDensityPpg);
+    const pCsgTdPsi = 0.052 * vf * ((mdFt - shoeTrackFt) * dispFluidPpg + shoeTrackFt * tailDensityPpg);
+
+    return {
+      capOhBblFt: capOh, capCasedBblFt: capCased, capCsgBblFt: capCsg, tailTopMdFt,
+      leadVolBbl, leadFt3, leadSacks, leadWaterBbl,
+      tailVolBbl, tailFt3, tailSacks, tailWaterBbl,
+      shoeTrackBbl, totalSlurryBbl, totalSacks, totalWaterBbl,
+      dispVolBbl, dispStrokes, totalPumpTimeMin,
+      pAnnTdPsi, pCsgTdPsi, liftPressurePsi: Math.max(0, pAnnTdPsi - pCsgTdPsi),
+    };
   }
 
   function minimumCurvatureSurvey(stations) {
@@ -148,5 +288,9 @@
     return out;
   }
 
-  return { WEIGHTING_AGENTS, calculateHydraulics, calculateKillSheet, weightUpMud, diluteMud, blendTwoMuds, minimumCurvatureSurvey };
+  return {
+    WEIGHTING_AGENTS, MUD_ADDITIVES,
+    calculateHydraulics, calculateKillSheet, weightUpMud, diluteMud, blendTwoMuds, formulateMudRecipe,
+    calculateCementJob, minimumCurvatureSurvey,
+  };
 });

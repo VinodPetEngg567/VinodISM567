@@ -23,11 +23,12 @@ A dual-unit (**Oilfield** & **SI / Metric**) petroleum engineering calculator su
 ### 2. Drilling Engineering (`petrocalc/drilling/`)
 - **Hydraulics & ECD** — Hydrostatic pressure, annular velocity, Bingham Plastic APL (API RP 13D slot), ECD, and TVD vs. Pore/Hydrostatic/ECD/Frac pressure window
 - **Well Control / Kill Sheet** — Pore pressure, KMW, MAASP, ICP/FCP, strokes to bit & Wait-and-Weight drillpipe step-down schedule
-- **Mud Weight & Mixing** — Barite (`4.20 SG`) & Hematite (`5.05 SG`) weighting-up, water/brine dilution, and two-mud blending
+- **Mud Weight & Additives** — Multi-additive formulation builder (`Fresh Water`, `KCl`/`CaCl₂ Brines`, `Diesel/Base Oil`, `Barite`, `Hematite`, `CaCO₃`, `Bentonite`, `NaCl`) with exact mass/volume balance, OWR, solids % & CSV export; plus Weight Up, Dilute & Blend modes
+- **Cementing** — Primary Lead/Tail casing cement job designer with open-hole excess, shoe track, mix water, displacement strokes, pump time, lift pressure & wellbore cross-section SVG schematic
 - **Directional Survey** — API Minimum Curvature Method (TVD, North, East, Closure, Closure Azimuth, DLS °/100ft) with vertical section trajectory chart & CSV export
 
 ### 3. Production Engineering (`petrocalc/production/`)
-- **IPR & Nodal Analysis** — Vogel (saturated), Composite (Darcy + Vogel), and Fetkovich Gas backpressure IPR with tubing intake VLP nodal intersection
+- **IPR & Nodal Analysis** — 5 Oil IPR models (**Vogel**, **Composite Darcy+Vogel**, **Standing w/ FE**, **Wiggins 3-Phase**, **Fetkovich Oil**) + **Fetkovich Gas**, paired with 4 VLP tubing intake correlations (**Homogeneous**, **Poettmann-Carpenter**, **Hagedorn-Brown**, **Beggs & Brill**) and full 4-curve Nodal comparison
 - **Choke Flow** — Critical multiphase choke solver (`Rate`, `WHP`, or `Choke Size`) comparing **Gilbert (1954)**, **Ros (1960)**, **Baxendell (1957)**, and **Achong (1961)**
 - **Production & Tubing Gradient** — Water Cut, WOR, GOR, GLR, BOE/d, mixture gradient, Darcy-Weisbach friction & tubing pressure traverse
 - **Two-Phase Separator Sizing (API 12J)** — Horizontal & vertical Souders-Brown gas velocity + liquid retention sizing with standard 6-inch ID recommendations
