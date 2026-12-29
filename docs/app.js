@@ -265,6 +265,67 @@
     return ticks;
   }
 
+  const chartRegistry = new Map();
+  let chartSeq = 0;
+
+  function getTooltipEl() {
+    return document.getElementById('chart-tooltip');
+  }
+
+  function hideChartTooltip() {
+    const tt = getTooltipEl();
+    if (tt) {
+      tt.classList.remove('show');
+      tt.setAttribute('aria-hidden', 'true');
+    }
+    document.querySelectorAll('.chart-hover').forEach((g) => { g.innerHTML = ''; });
+  }
+
+  function positionTooltip(clientX, clientY, html) {
+    const tt = getTooltipEl();
+    if (!tt) return;
+    tt.innerHTML = html;
+    tt.classList.add('show');
+    tt.setAttribute('aria-hidden', 'false');
+    const pad = 14;
+    const rect = tt.getBoundingClientRect();
+    let left = clientX + pad;
+    let top = clientY + pad;
+    if (left + rect.width > window.innerWidth - 10) left = Math.max(8, clientX - rect.width - pad);
+    if (top + rect.height > window.innerHeight - 10) top = Math.max(8, clientY - rect.height - pad);
+    tt.style.left = `${left}px`;
+    tt.style.top = `${top}px`;
+  }
+
+  function interpSeries(points, target, key = 'x', valKey = 'y') {
+    if (!points || !points.length) return null;
+    if (points.length === 1) return points[0][valKey];
+    const asc = points[points.length - 1][key] >= points[0][key];
+    const sorted = asc ? points : [...points].reverse();
+    if (target <= sorted[0][key]) return sorted[0][valKey];
+    if (target >= sorted[sorted.length - 1][key]) return sorted[sorted.length - 1][valKey];
+    for (let i = 0; i < sorted.length - 1; i++) {
+      const a = sorted[i], b = sorted[i + 1];
+      if (target >= a[key] && target <= b[key]) {
+        const span = b[key] - a[key];
+        const t = span > 0 ? (target - a[key]) / span : 0;
+        return a[valKey] + t * (b[valKey] - a[valKey]);
+      }
+    }
+    return sorted[sorted.length - 1][valKey];
+  }
+
+  function fmtSmart(v) {
+    if (!Number.isFinite(v)) return '—';
+    const abs = Math.abs(v);
+    if (abs === 0) return '0';
+    if (abs < 0.01) return v.toExponential(2);
+    if (abs < 2) return v.toFixed(4);
+    if (abs < 20) return v.toFixed(2);
+    if (abs < 1000) return v.toFixed(1);
+    return Math.round(v).toLocaleString('en-US');
+  }
+
   function renderTornadoChart(items, unitStr, baseVal) {
     const W = 620, H = 250, padL = 128, padR = 26, padT = 26, padB = 38;
     const plotW = W - padL - padR, plotH = H - padT - padB;
@@ -283,17 +344,21 @@
     const bars = items.map((d, i) => {
       const cy = padT + i * rowH + rowH / 2, y = cy - barH / 2;
       const bx = sx(baseVal), lx = sx(d.low), hx = sx(d.high);
+      const swing = Math.abs(d.high - d.low);
       return `
-        <text x="${padL - 10}" y="${cy + 4}" text-anchor="end" font-family="IBM Plex Sans, sans-serif" font-size="12" fill="#4a5a66">${escapeHtml(d.parameter)}</text>
-        <rect x="${Math.min(lx, bx).toFixed(1)}" y="${y.toFixed(1)}" width="${Math.abs(bx - lx).toFixed(1)}" height="${barH.toFixed(1)}" rx="2" fill="#c97d2f" opacity="0.88"/>
-        <rect x="${Math.min(bx, hx).toFixed(1)}" y="${y.toFixed(1)}" width="${Math.abs(hx - bx).toFixed(1)}" height="${barH.toFixed(1)}" rx="2" fill="#0b5d6b" opacity="0.92"/>
-        <text x="${(lx - 4).toFixed(1)}" y="${cy + 3.5}" text-anchor="end" font-family="IBM Plex Mono, monospace" font-size="9.5" fill="#7c4a12">${fmt(d.low, 2)}</text>
-        <text x="${(hx + 4).toFixed(1)}" y="${cy + 3.5}" text-anchor="start" font-family="IBM Plex Mono, monospace" font-size="9.5" fill="#0b5d6b">${fmt(d.high, 2)}</text>
+        <g class="tornado-row" data-t-param="${escapeHtml(d.parameter)}" data-t-low="${fmt(d.low, 2)}" data-t-base="${fmt(baseVal, 2)}" data-t-high="${fmt(d.high, 2)}" data-t-swing="${fmt(swing, 2)}" data-t-unit="${escapeHtml(unitStr)}">
+          <rect class="tornado-hit" x="4" y="${(cy - rowH / 2).toFixed(1)}" width="${W - 8}" height="${rowH.toFixed(1)}" fill="transparent" rx="3"/>
+          <text x="${padL - 10}" y="${cy + 4}" text-anchor="end" font-family="IBM Plex Sans, sans-serif" font-size="12" fill="#4a5a66">${escapeHtml(d.parameter)}</text>
+          <rect x="${Math.min(lx, bx).toFixed(1)}" y="${y.toFixed(1)}" width="${Math.abs(bx - lx).toFixed(1)}" height="${barH.toFixed(1)}" rx="2" fill="#c97d2f" opacity="0.88"/>
+          <rect x="${Math.min(bx, hx).toFixed(1)}" y="${y.toFixed(1)}" width="${Math.abs(hx - bx).toFixed(1)}" height="${barH.toFixed(1)}" rx="2" fill="#0b5d6b" opacity="0.92"/>
+          <text x="${(lx - 4).toFixed(1)}" y="${cy + 3.5}" text-anchor="end" font-family="IBM Plex Mono, monospace" font-size="9.5" fill="#7c4a12">${fmt(d.low, 2)}</text>
+          <text x="${(hx + 4).toFixed(1)}" y="${cy + 3.5}" text-anchor="start" font-family="IBM Plex Mono, monospace" font-size="9.5" fill="#0b5d6b">${fmt(d.high, 2)}</text>
+        </g>
       `;
     }).join('');
 
     return `
-      <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Tornado sensitivity chart">
+      <svg class="tornado-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Tornado sensitivity chart">
         ${gridLines}
         <line x1="${sx(baseVal).toFixed(1)}" y1="${padT - 4}" x2="${sx(baseVal).toFixed(1)}" y2="${H - padB}" stroke="#13202a" stroke-width="1.5" stroke-dasharray="3 3"/>
         <text x="${sx(baseVal).toFixed(1)}" y="${padT - 9}" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="10" font-weight="600" fill="#13202a">Base ${fmt(baseVal, 2)}</text>
@@ -307,7 +372,7 @@
     width = 620, height = 260, series = [], xLabel, yLabel, xMin, xMax, yMin, yMax,
     scatter = [], marker = null, hLines = [], vBand = null, vLine = null,
     yFormat = (v) => fmt(v, 2), xFormat = (v) => fmt(v, 0),
-    secondary = null, logX = false, logY = false, invertY = false,
+    secondary = null, logX = false, logY = false, invertY = false, readoutMode = 'auto',
   }) {
     const padL = 64, padR = secondary ? 64 : 24, padT = 20, padB = 42;
     const plotW = width - padL - padR, plotH = height - padT - padB;
@@ -327,6 +392,20 @@
       const norm = (v - yMin) / Math.max(1e-9, yMax - yMin);
       return invertY ? padT + norm * plotH : padT + plotH - norm * plotH;
     };
+    const mapY2 = secondary
+      ? (v) => padT + plotH - ((v - secondary.yMin) / Math.max(1e-9, secondary.yMax - secondary.yMin)) * plotH
+      : null;
+
+    const chartId = `ch-${++chartSeq}`;
+    chartRegistry.set(chartId, {
+      width, height, padL, padR, padT, padB, plotW, plotH,
+      xMin, xMax, yMin, yMax, logX, logY, invertY, xLabel, yLabel,
+      series: series.map((s, idx) => ({ name: s.name || (series.length === 1 ? yLabel : `Series ${idx + 1}`), color: s.color, points: s.points })),
+      scatter,
+      secondary: secondary ? { name: secondary.label, color: secondary.color, points: secondary.points, yMin: secondary.yMin, yMax: secondary.yMax } : null,
+      readoutMode: readoutMode === 'auto' ? (invertY ? 'y' : 'x') : readoutMode,
+      mapX, mapY, mapY2,
+    });
 
     const yTicks = logY
       ? [0.1, 1, 10, 100, 1000, 10000, 100000].filter((t) => t >= yMin * 0.9 && t <= yMax * 1.1)
@@ -377,7 +456,6 @@
 
     let secondaryAxis = '';
     if (secondary) {
-      const mapY2 = (v) => padT + plotH - ((v - secondary.yMin) / Math.max(1e-9, secondary.yMax - secondary.yMin)) * plotH;
       const y2Ticks = svgTicks(secondary.yMin, secondary.yMax, 5).filter((t) => t >= secondary.yMin && t <= secondary.yMax);
       secondaryAxis = y2Ticks.map((t) => `<text x="${width - padR + 8}" y="${(mapY2(t) + 3.5).toFixed(1)}" text-anchor="start" font-family="IBM Plex Mono, monospace" font-size="10" fill="${secondary.color}">${secondary.format(t)}</text>`).join('');
       const path2 = secondary.points.map((p, i) => `${i === 0 ? 'M' : 'L'}${mapX(p.x).toFixed(1)},${mapY2(p.y).toFixed(1)}`).join(' ');
@@ -390,7 +468,7 @@
       return `<path d="${d}" fill="none" stroke="${s.color}" stroke-width="${s.width || 2.2}" ${s.dash ? `stroke-dasharray="${s.dash}"` : ''} stroke-linecap="round" stroke-linejoin="round"/>`;
     }).join('');
 
-    const dots = scatter.map((p) => `<circle cx="${mapX(p.x).toFixed(1)}" cy="${mapY(p.y).toFixed(1)}" r="4.5" fill="${p.color || '#1b7a54'}" stroke="#fff" stroke-width="1.5"><title>${escapeHtml(p.title || '')}</title></circle>`).join('');
+    const dots = scatter.map((p) => `<circle cx="${mapX(p.x).toFixed(1)}" cy="${mapY(p.y).toFixed(1)}" r="4.5" fill="${p.color || '#1b7a54'}" stroke="#fff" stroke-width="1.5"/>`).join('');
 
     let markSvg = '';
     if (marker) {
@@ -405,7 +483,7 @@
     }
 
     return `
-      <svg viewBox="0 0 ${width} ${height}" role="img" aria-label="${escapeHtml(yLabel)} vs ${escapeHtml(xLabel)}">
+      <svg class="chart-interactive" data-chart-id="${chartId}" viewBox="0 0 ${width} ${height}" role="img" aria-label="${escapeHtml(yLabel)} vs ${escapeHtml(xLabel)}">
         <rect x="${padL}" y="${padT}" width="${plotW}" height="${plotH}" fill="#fcfbf8" stroke="#ddd9cf" stroke-width="1"/>
         ${bandSvg}
         ${grid}
@@ -415,11 +493,132 @@
         ${secondaryAxis}
         ${dots}
         ${markSvg}
+        <g class="chart-hover" pointer-events="none"></g>
         <text x="${padL + plotW / 2}" y="${height - 8}" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="10.5" fill="#4a5a66">${escapeHtml(xLabel)}</text>
         <text transform="translate(16,${padT + plotH / 2}) rotate(-90)" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="10.5" fill="#4a5a66">${escapeHtml(yLabel)}</text>
       </svg>
     `;
   }
+
+  /* Global delegated mouse/pointer readout handler */
+  document.addEventListener('pointermove', (e) => {
+    const tRow = e.target.closest?.('.tornado-row');
+    if (tRow) {
+      const unit = tRow.dataset.tUnit;
+      positionTooltip(e.clientX, e.clientY, `
+        <div class="tt-head">${escapeHtml(tRow.dataset.tParam)}</div>
+        <div class="tt-row"><span class="tt-label"><span class="tt-dot" style="background:#c97d2f;"></span>Downside</span><span class="tt-val">${tRow.dataset.tLow} ${unit}</span></div>
+        <div class="tt-row"><span class="tt-label"><span class="tt-dot" style="background:#ffffff;"></span>Base</span><span class="tt-val">${tRow.dataset.tBase} ${unit}</span></div>
+        <div class="tt-row"><span class="tt-label"><span class="tt-dot" style="background:#4dd0e1;"></span>Upside</span><span class="tt-val">${tRow.dataset.tHigh} ${unit}</span></div>
+        <div class="tt-row"><span class="tt-label">Total Swing</span><span class="tt-val">${tRow.dataset.tSwing} ${unit}</span></div>
+      `);
+      return;
+    }
+
+    const svg = e.target.closest?.('svg[data-chart-id]');
+    if (!svg) { hideChartTooltip(); return; }
+    const cfg = chartRegistry.get(svg.dataset.chartId);
+    if (!cfg) { hideChartTooltip(); return; }
+    const hoverG = svg.querySelector('.chart-hover');
+    const ctm = svg.getScreenCTM();
+    if (!ctm || !hoverG) return;
+    const pt = svg.createSVGPoint();
+    pt.x = e.clientX;
+    pt.y = e.clientY;
+    const loc = pt.matrixTransform(ctm.inverse());
+    const { padL, padR, padT, padB, plotW, plotH, width, height } = cfg;
+
+    if (loc.x < padL || loc.x > width - padR || loc.y < padT || loc.y > height - padB) {
+      hideChartTooltip();
+      return;
+    }
+
+    const invX = (px) => {
+      const f = (px - padL) / plotW;
+      if (cfg.logX) {
+        const a = Math.log10(Math.max(cfg.xMin, 1e-6)), b = Math.log10(Math.max(cfg.xMax, 1e-5));
+        return 10 ** (a + f * (b - a));
+      }
+      return cfg.xMin + f * (cfg.xMax - cfg.xMin);
+    };
+    const invY = (py) => {
+      const f = cfg.invertY ? (py - padT) / plotH : (padT + plotH - py) / plotH;
+      if (cfg.logY) {
+        const a = Math.log10(Math.max(cfg.yMin, 1e-3)), b = Math.log10(Math.max(cfg.yMax, 1e-2));
+        return 10 ** (a + f * (b - a));
+      }
+      return cfg.yMin + f * (cfg.yMax - cfg.yMin);
+    };
+
+    const cross = [
+      `<line x1="${loc.x.toFixed(1)}" y1="${padT}" x2="${loc.x.toFixed(1)}" y2="${height - padB}" stroke="#6f7e89" stroke-width="1" stroke-dasharray="3 3" opacity="0.65"/>`,
+      `<line x1="${padL}" y1="${loc.y.toFixed(1)}" x2="${width - padR}" y2="${loc.y.toFixed(1)}" stroke="#6f7e89" stroke-width="1" stroke-dasharray="3 3" opacity="0.45"/>`,
+    ];
+
+    const rows = [];
+    let head = '';
+
+    if (cfg.readoutMode === 'y') {
+      const yVal = invY(loc.y);
+      head = `${escapeHtml(cfg.yLabel)}: ${fmtSmart(yVal)}`;
+      cfg.series.forEach((s) => {
+        if (!s.points.length) return;
+        const ys = s.points.map((p) => p.y);
+        const lo = Math.min(...ys), hi = Math.max(...ys);
+        if (yVal < lo - (hi - lo) * 0.02 || yVal > hi + (hi - lo) * 0.02) return;
+        const xv = interpSeries(s.points, yVal, 'y', 'x');
+        if (xv === null || !Number.isFinite(xv)) return;
+        const px = cfg.mapX(xv);
+        if (px >= padL - 2 && px <= width - padR + 2) {
+          cross.push(`<circle cx="${px.toFixed(1)}" cy="${loc.y.toFixed(1)}" r="4" fill="${s.color}" stroke="#fff" stroke-width="1.5"/>`);
+        }
+        rows.push(`<div class="tt-row"><span class="tt-label"><span class="tt-dot" style="background:${s.color};"></span>${escapeHtml(s.name)}</span><span class="tt-val">${fmtSmart(xv)}</span></div>`);
+      });
+      // Snap to nearest scatter station if very close
+      if (cfg.scatter && cfg.scatter.length) {
+        let best = null, bestD = 16;
+        cfg.scatter.forEach((sp) => {
+          const d = Math.hypot(cfg.mapX(sp.x) - loc.x, cfg.mapY(sp.y) - loc.y);
+          if (d < bestD) { bestD = d; best = sp; }
+        });
+        if (best && best.title) {
+          rows.unshift(`<div class="tt-row"><span class="tt-label"><span class="tt-dot" style="background:${best.color};"></span>Station</span><span class="tt-val">${escapeHtml(best.title)}</span></div>`);
+        }
+      }
+    } else {
+      const xVal = invX(loc.x);
+      head = `${escapeHtml(cfg.xLabel)}: ${fmtSmart(xVal)}`;
+      cfg.series.forEach((s) => {
+        const yv = interpSeries(s.points, xVal, 'x', 'y');
+        if (yv === null || !Number.isFinite(yv)) return;
+        const py = cfg.mapY(yv);
+        if (py >= padT - 2 && py <= height - padB + 2) {
+          cross.push(`<circle cx="${loc.x.toFixed(1)}" cy="${py.toFixed(1)}" r="4" fill="${s.color}" stroke="#fff" stroke-width="1.5"/>`);
+        }
+        rows.push(`<div class="tt-row"><span class="tt-label"><span class="tt-dot" style="background:${s.color};"></span>${escapeHtml(s.name)}</span><span class="tt-val">${fmtSmart(yv)}</span></div>`);
+      });
+      if (cfg.secondary) {
+        const y2v = interpSeries(cfg.secondary.points, xVal, 'x', 'y');
+        if (y2v !== null && Number.isFinite(y2v)) {
+          const py2 = cfg.mapY2(y2v);
+          if (py2 >= padT - 2 && py2 <= height - padB + 2) {
+            cross.push(`<circle cx="${loc.x.toFixed(1)}" cy="${py2.toFixed(1)}" r="4" fill="${cfg.secondary.color}" stroke="#fff" stroke-width="1.5"/>`);
+          }
+          rows.push(`<div class="tt-row"><span class="tt-label"><span class="tt-dot" style="background:${cfg.secondary.color};"></span>${escapeHtml(cfg.secondary.name)}</span><span class="tt-val">${fmtSmart(y2v)}</span></div>`);
+        }
+      }
+    }
+
+    if (!rows.length) {
+      rows.push(`<div class="tt-row"><span class="tt-label">${escapeHtml(cfg.yLabel)}</span><span class="tt-val">${fmtSmart(invY(loc.y))}</span></div>`);
+    }
+
+    hoverG.innerHTML = cross.join('');
+    positionTooltip(e.clientX, e.clientY, `<div class="tt-head">${head}</div>${rows.join('')}`);
+  });
+
+  document.addEventListener('pointerleave', hideChartTooltip, true);
+  window.addEventListener('scroll', hideChartTooltip, { passive: true });
 
   function fieldHtml(id, label, value, unit, attrs = '') {
     return `
@@ -1067,6 +1266,7 @@
         const series = res.zones.map((z) => {
           const t1 = z.minTvdFt - 40, t2 = z.maxTvdFt + 40;
           return {
+            name: `${z.zone} (${z.inferredFluid})`,
             color: fluidColor[z.inferredFluid], dash: '5 3', width: 2,
             points: [
               { x: toDisp.press(z.interceptPsia + z.gradientPsiFt * t1), y: toDisp.len(t1) },
@@ -1397,6 +1597,9 @@
   }
 
   function render() {
+    chartSeq = 0;
+    chartRegistry.clear();
+    hideChartTooltip();
     document.querySelectorAll('.discipline-btn').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.disc === state.disc);
     });

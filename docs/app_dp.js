@@ -69,10 +69,10 @@
       });
       const chart = A.renderLineChart({
         series: [
-          { points: r.profile.map((p) => ({ x: A.toDisp.press(p.porePsi), y: A.toDisp.len(p.tvdFt) })), color: '#1b7a54', dash: '5 3' },
-          { points: r.profile.map((p) => ({ x: A.toDisp.press(p.hydrostaticPsi), y: A.toDisp.len(p.tvdFt) })), color: '#2563a6' },
-          { points: r.profile.map((p) => ({ x: A.toDisp.press(p.circulatingPsi), y: A.toDisp.len(p.tvdFt) })), color: '#b2630e' },
-          { points: r.profile.map((p) => ({ x: A.toDisp.press(p.fracPsi), y: A.toDisp.len(p.tvdFt) })), color: '#b42318', dash: '5 3' },
+          { name: 'Pore Pressure', points: r.profile.map((p) => ({ x: A.toDisp.press(p.porePsi), y: A.toDisp.len(p.tvdFt) })), color: '#1b7a54', dash: '5 3' },
+          { name: 'Hydrostatic', points: r.profile.map((p) => ({ x: A.toDisp.press(p.hydrostaticPsi), y: A.toDisp.len(p.tvdFt) })), color: '#2563a6' },
+          { name: 'Circulating (ECD)', points: r.profile.map((p) => ({ x: A.toDisp.press(p.circulatingPsi), y: A.toDisp.len(p.tvdFt) })), color: '#b2630e' },
+          { name: 'Fracture Pressure', points: r.profile.map((p) => ({ x: A.toDisp.press(p.fracPsi), y: A.toDisp.len(p.tvdFt) })), color: '#b42318', dash: '5 3' },
         ],
         invertY: true, xLabel: `Pressure (${A.unitLabel.press()})`, yLabel: `TVD (${A.unitLabel.len()})`,
         xMin: 0, xMax: A.toDisp.press(r.fracturePressurePsi) * 1.05, yMin: 0, yMax: A.toDisp.len(h.tvdFt),
@@ -381,13 +381,13 @@
         <!-- Previous casing above prev shoe -->
         <rect x="112" y="${topY}" width="116" height="${(yShoe - topY).toFixed(1)}" fill="#d6dce0" stroke="#4a5a66" stroke-width="1.5"/>
         <!-- Lead cement in annulus -->
-        <rect x="116" y="${yToc.toFixed(1)}" width="108" height="${Math.max(0, yTail - yToc).toFixed(1)}" fill="#0b5d6b" opacity="0.72"/>
+        <rect x="116" y="${yToc.toFixed(1)}" width="108" height="${Math.max(0, yTail - yToc).toFixed(1)}" fill="#0b5d6b" opacity="0.72"><title>Lead Cement: ${A.fmt(bblDisp(r.leadVolBbl), 1)} ${volUnit()} · ${A.fmt(r.leadSacks, 0)} sk (${mwDisp(c.leadMw).toFixed(1)} ${mwUnit()})</title></rect>
         <!-- Tail cement in annulus -->
-        <rect x="116" y="${yTail.toFixed(1)}" width="108" height="${Math.max(0, botY - yTail).toFixed(1)}" fill="#b2630e" opacity="0.88"/>
+        <rect x="116" y="${yTail.toFixed(1)}" width="108" height="${Math.max(0, botY - yTail).toFixed(1)}" fill="#b2630e" opacity="0.88"><title>Tail Cement: ${A.fmt(bblDisp(r.tailVolBbl), 1)} ${volUnit()} · ${A.fmt(r.tailSacks, 0)} sk (${mwDisp(c.tailMw).toFixed(1)} ${mwUnit()})</title></rect>
         <!-- Production casing body -->
-        <rect x="144" y="${topY}" width="52" height="${(botY - topY).toFixed(1)}" fill="#eef3f7" stroke="#13202a" stroke-width="2.2"/>
+        <rect x="144" y="${topY}" width="52" height="${(botY - topY).toFixed(1)}" fill="#eef3f7" stroke="#13202a" stroke-width="2.2"><title>Displacement Mud: ${A.fmt(bblDisp(r.dispVolBbl), 1)} ${volUnit()} · ${A.fmt(r.dispStrokes, 0)} stk (${mwDisp(c.dispMw).toFixed(1)} ${mwUnit()})</title></rect>
         <!-- Shoe track cement inside casing -->
-        <rect x="145" y="${yFc.toFixed(1)}" width="50" height="${Math.max(3, botY - yFc).toFixed(1)}" fill="#b2630e" opacity="0.9"/>
+        <rect x="145" y="${yFc.toFixed(1)}" width="50" height="${Math.max(3, botY - yFc).toFixed(1)}" fill="#b2630e" opacity="0.9"><title>Shoe Track: ${A.fmt(bblDisp(r.shoeTrackBbl), 1)} ${volUnit()} (${A.fmt(A.toDisp.len(c.shoeTrackFt), 0)} ${A.unitLabel.len()})</title></rect>
         <!-- Float collar marker -->
         <line x1="142" y1="${yFc.toFixed(1)}" x2="198" y2="${yFc.toFixed(1)}" stroke="#13202a" stroke-width="2"/>
         <!-- Depth labels -->
@@ -558,13 +558,13 @@
           })
         : P.calculateGasIprFetkovich({ pResPsia: x.pRes, pwfTargetPsia: x.pwfTarget, testRateMscfD: x.testRate, testPwfPsia: x.testPwf, nExp: x.nExp });
 
-      const series = [{ points: r.iprCurve.map((p) => ({ x: rDisp(p.rate), y: A.toDisp.press(p.pwfPsia) })), color: isOil ? '#b2630e' : '#1b7a54', width: 2.6 }];
+      const series = [{ name: `IPR (${r.model})`, points: r.iprCurve.map((p) => ({ x: rDisp(p.rate), y: A.toDisp.press(p.pwfPsia) })), color: isOil ? '#b2630e' : '#1b7a54', width: 2.6 }];
       if (r.vlpComparison && x.compareVlps) {
         Object.entries(r.vlpComparison).forEach(([k, curve]) => {
-          series.push({ points: curve.map((p) => ({ x: rDisp(p.rate), y: A.toDisp.press(p.pwfPsia) })), color: vlpColors[k], width: k === x.vlpModel ? 2.4 : 1.5, dash: k === x.vlpModel ? '' : '4 3' });
+          series.push({ name: P.VLP_MODELS[k], points: curve.map((p) => ({ x: rDisp(p.rate), y: A.toDisp.press(p.pwfPsia) })), color: vlpColors[k], width: k === x.vlpModel ? 2.4 : 1.5, dash: k === x.vlpModel ? '' : '4 3' });
         });
       } else if (r.vlpCurve) {
-        series.push({ points: r.vlpCurve.map((p) => ({ x: rDisp(p.rate), y: A.toDisp.press(p.pwfPsia) })), color: vlpColors[x.vlpModel], width: 2.3, dash: '5 3' });
+        series.push({ name: P.VLP_MODELS[x.vlpModel], points: r.vlpCurve.map((p) => ({ x: rDisp(p.rate), y: A.toDisp.press(p.pwfPsia) })), color: vlpColors[x.vlpModel], width: 2.3, dash: '5 3' });
       }
       const marker = r.nodalRate !== null
         ? { x: rDisp(r.nodalRate), y: A.toDisp.press(r.nodalPwfPsia), color: '#13202a', label: `Nodal ${A.fmt(rDisp(r.nodalRate), 0)}` }
@@ -710,8 +710,8 @@
       const r = P.calculateProductionAndTubing({ oilRateStbD: t.oilRate, waterRateStbD: t.waterRate, gasRateMscfD: t.gasRate, oilApi: t.api, waterSg: t.waterSg, whpPsia: t.whp, tvdFt: t.tvdFt, tubingIdIn: t.tubingId, frictionFactor: t.ff });
       const chart = A.renderLineChart({
         series: [
-          { points: r.traverse.map((p) => ({ x: A.toDisp.press(p.flowingPsi), y: A.toDisp.len(p.tvdFt) })), color: '#0b5d6b' },
-          { points: r.traverse.map((p) => ({ x: A.toDisp.press(p.staticPsi), y: A.toDisp.len(p.tvdFt) })), color: '#6b7280', dash: '5 3' },
+          { name: 'Flowing Traverse', points: r.traverse.map((p) => ({ x: A.toDisp.press(p.flowingPsi), y: A.toDisp.len(p.tvdFt) })), color: '#0b5d6b' },
+          { name: 'Static Traverse', points: r.traverse.map((p) => ({ x: A.toDisp.press(p.staticPsi), y: A.toDisp.len(p.tvdFt) })), color: '#6b7280', dash: '5 3' },
         ],
         invertY: true, xLabel: `Pressure (${A.unitLabel.press()})`, yLabel: `TVD (${A.unitLabel.len()})`,
         xMin: 0, xMax: A.toDisp.press(r.staticBhpPsi) * 1.08, yMin: 0, yMax: A.toDisp.len(t.tvdFt),
