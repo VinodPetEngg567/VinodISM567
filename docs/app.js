@@ -283,6 +283,118 @@
 
   const chartRegistry = new Map();
   let chartSeq = 0;
+  const chartDataRegistry = new Map();
+  let chartExportSeq = 0;
+
+  function registerChartExport(sheets, suggestedName) {
+    const id = `ce-${++chartExportSeq}`;
+    chartDataRegistry.set(id, { sheets, suggestedName });
+    return id;
+  }
+
+  function buildLineChartSheets({ xLabel, yLabel, series, scatter, secondary }) {
+    const namedSeries = series.map((s, idx) => ({
+      name: s.name || (series.length === 1 ? yLabel : `Series ${idx + 1}`),
+      points: s.points || [],
+    }));
+    const allLineSeries = secondary
+      ? [...namedSeries, { name: secondary.label || 'Secondary', points: secondary.points || [] }]
+      : namedSeries;
+
+    const first = allLineSeries[0];
+    const sharedX = first && allLineSeries.every((s) =>
+      s.points.length === first.points.length
+      && s.points.every((p, i) => Math.abs(p.x - first.points[i].x) <= 1e-9 * Math.max(1, Math.abs(p.x)))
+    );
+
+    const sheets = [];
+    if (sharedX && first && first.points.length > 0) {
+      const headers = [xLabel || 'X', ...allLineSeries.map((s) => s.name)];
+      const rows = first.points.map((p, i) => [p.x, ...allLineSeries.map((s) => s.points[i].y)]);
+      sheets.push({ name: 'Plot Data', rows: [headers, ...rows] });
+    } else {
+      allLineSeries.forEach((s) => {
+        if (!s.points.length) return;
+        const headers = [xLabel || 'X', s.name];
+        const rows = s.points.map((p) => [p.x, p.y]);
+        sheets.push({ name: s.name, rows: [headers, ...rows] });
+      });
+    }
+
+    if (scatter && scatter.length > 0) {
+      const sRows = scatter.map((p) => [p.x, p.y]);
+      sheets.push({ name: 'Data Points', rows: [[xLabel || 'X', yLabel || 'Y'], ...sRows] });
+    }
+    return sheets;
+  }
+
+  function injectChartExportBars(ws) {
+    const EX = window.PetroExport;
+    if (!ws || !EX) return;
+    ws.querySelectorAll('.chart-wrap').forEach((wrap) => {
+      const svg = wrap.querySelector('svg');
+      if (!svg) return;
+      if (wrap.nextElementSibling && wrap.nextElementSibling.classList?.contains('chart-export-bar')) return;
+
+      const panel = wrap.closest('.panel');
+      const titleEl = panel?.querySelector('.panel-title');
+      const titleText = (titleEl?.textContent || svg.getAttribute('aria-label') || 'Chart').trim();
+      const exportId = svg.dataset.exportId || '';
+      const exportEntry = exportId ? chartDataRegistry.get(exportId) : null;
+      const baseName = `${state.disc}_${state.tool}_${titleText}`;
+
+      const bar = document.createElement('div');
+      bar.className = 'chart-export-bar';
+      bar.setAttribute('role', 'group');
+      bar.setAttribute('aria-label', 'Export plot');
+
+      const lbl = document.createElement('span');
+      lbl.className = 'chart-export-label';
+      lbl.textContent = 'Export:';
+      bar.appendChild(lbl);
+
+      const makeBtn = (text, cls, title, onClick) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = `chart-export-btn ${cls}`;
+        b.textContent = text;
+        b.title = title;
+        b.addEventListener('click', onClick);
+        return b;
+      };
+
+      bar.appendChild(makeBtn('PNG', 'png', 'Export plot as crisp 2× PNG image', async () => {
+        try {
+          const fname = await EX.exportSvgToImage(svg, 'png', baseName, titleText);
+          showToast(`Saved ${fname}`);
+        } catch (err) {
+          showToast(`PNG export failed: ${err.message}`);
+        }
+      }));
+
+      bar.appendChild(makeBtn('JPG', 'jpg', 'Export plot as JPEG image (white background)', async () => {
+        try {
+          const fname = await EX.exportSvgToImage(svg, 'jpeg', baseName, titleText);
+          showToast(`Saved ${fname}`);
+        } catch (err) {
+          showToast(`JPEG export failed: ${err.message}`);
+        }
+      }));
+
+      if (exportEntry && exportEntry.sheets && exportEntry.sheets.length) {
+        bar.appendChild(makeBtn('Excel (.xlsx)', 'xlsx', 'Export plot data as Excel workbook (.xlsx)', () => {
+          try {
+            const fname = EX.exportSheetsToXlsx(`${EX.slugify(baseName)}.xlsx`, exportEntry.sheets);
+            showToast(`Saved ${fname}`);
+          } catch (err) {
+            showToast(`Excel export failed: ${err.message}`);
+          }
+        }));
+      }
+
+      wrap.insertAdjacentElement('afterend', bar);
+    });
+  }
 
   function getTooltipEl() {
     return document.getElementById('chart-tooltip');
@@ -373,8 +485,16 @@
       `;
     }).join('');
 
+    const exportId = registerChartExport([{
+      name: 'Sensitivity Tornado',
+      rows: [
+        ['Parameter', `Downside (${unitStr})`, `Base (${unitStr})`, `Upside (${unitStr})`, `Total Swing (${unitStr})`],
+        ...items.map((d) => [d.parameter, d.low, baseVal, d.high, Math.abs(d.high - d.low)]),
+      ],
+    }], 'tornado_sensitivity');
+
     return `
-      <svg class="tornado-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Tornado sensitivity chart">
+      <svg class="tornado-svg" data-export-id="${exportId}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Tornado sensitivity chart">
         ${gridLines}
         <line x1="${sx(baseVal).toFixed(1)}" y1="${padT - 4}" x2="${sx(baseVal).toFixed(1)}" y2="${H - padB}" stroke="#13202a" stroke-width="1.5" stroke-dasharray="3 3"/>
         <text x="${sx(baseVal).toFixed(1)}" y="${padT - 9}" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="10" font-weight="600" fill="#13202a">Base ${fmt(baseVal, 2)}</text>
@@ -450,8 +570,36 @@
       `;
     }).join('');
 
+    const exportId = registerChartExport([
+      {
+        name: 'Histogram (PDF)',
+        rows: [
+          [`Bin Low (${unitStr})`, `Bin High (${unitStr})`, `Midpoint (${unitStr})`, 'Trials (Count)', 'Frequency (%)', 'Exceedance Mid (%)'],
+          ...hist.map((b) => [b.x0, b.x1, b.mid, b.count, b.freqPct, b.exceedPct]),
+        ],
+      },
+      {
+        name: 'SPE-PRMS Summary',
+        rows: [
+          ['Metric', `Value (${unitStr})`],
+          ['P99 (Min 1%)', stats.p99],
+          ['P90 (Low / 1P)', stats.p90],
+          ['P75', stats.p75],
+          ['P50 (Median / 2P)', stats.p50],
+          ['P25', stats.p25],
+          ['P10 (High / 3P)', stats.p10],
+          ['P01 (Max 1%)', stats.p01],
+          ['Mean', stats.mean],
+          ['Std Dev', stats.std],
+          ['Min', stats.min],
+          ['Max', stats.max],
+          ['P10 / P90 Ratio', stats.p10P90Ratio],
+        ],
+      },
+    ], 'mc_histogram');
+
     return `
-      <svg class="chart-interactive" viewBox="0 0 ${W} ${H}" role="img" aria-label="Monte Carlo probability histogram">
+      <svg class="chart-interactive" data-export-id="${exportId}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Monte Carlo probability histogram">
         <rect x="${padL}" y="${padT}" width="${plotW}" height="${plotH}" fill="#fcfbf8" stroke="#ddd9cf" stroke-width="1"/>
         ${grid}
         ${bars}
@@ -500,8 +648,16 @@
       `;
     }).join('');
 
+    const exportId = registerChartExport([{
+      name: 'Spearman Sensitivity',
+      rows: [
+        ['Parameter', 'Spearman rho_s', 'Variance Contribution (%)', 'Direction'],
+        ...items.map((d) => [d.parameter, d.rho, d.variancePct, d.rho >= 0 ? 'Positive (Direct)' : 'Negative (Inverse)']),
+      ],
+    }], 'spearman_tornado');
+
     return `
-      <svg class="tornado-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Spearman rank sensitivity tornado chart">
+      <svg class="tornado-svg" data-export-id="${exportId}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Spearman rank sensitivity tornado chart">
         <rect x="${padL}" y="${padT}" width="${plotW}" height="${plotH}" fill="#fcfbf8" stroke="#ddd9cf" stroke-width="1"/>
         ${grid}
         ${bars}
@@ -624,8 +780,11 @@
       `;
     }
 
+    const exportSheets = buildLineChartSheets({ xLabel, yLabel, series, scatter, secondary });
+    const exportId = registerChartExport(exportSheets, `${yLabel}_vs_${xLabel}`);
+
     return `
-      <svg class="chart-interactive" data-chart-id="${chartId}" viewBox="0 0 ${width} ${height}" role="img" aria-label="${escapeHtml(yLabel)} vs ${escapeHtml(xLabel)}">
+      <svg class="chart-interactive" data-chart-id="${chartId}" data-export-id="${exportId}" viewBox="0 0 ${width} ${height}" role="img" aria-label="${escapeHtml(yLabel)} vs ${escapeHtml(xLabel)}">
         <rect x="${padL}" y="${padT}" width="${plotW}" height="${plotH}" fill="#fcfbf8" stroke="#ddd9cf" stroke-width="1"/>
         ${bandSvg}
         ${grid}
@@ -2130,6 +2289,8 @@
   function render() {
     chartSeq = 0;
     chartRegistry.clear();
+    chartExportSeq = 0;
+    chartDataRegistry.clear();
     hideChartTooltip();
     document.querySelectorAll('.discipline-btn').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.disc === state.disc);
@@ -2149,6 +2310,7 @@
     } else if (window.PetroDP) {
       window.PetroDP.render(state.disc, state.tool, ws);
     }
+    injectChartExportBars(ws);
   }
 
   document.querySelectorAll('.discipline-btn').forEach((btn) => {

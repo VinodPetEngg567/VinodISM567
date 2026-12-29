@@ -426,7 +426,7 @@
         <div class="panel">
           <div class="panel-header"><h2 class="panel-title">Wellbore Cementing Schematic &amp; Volumes</h2></div>
           <div class="panel-body" style="display:grid;grid-template-columns:260px minmax(0,1fr);gap:18px;align-items:start;">
-            <div>${renderCementSchematic(c, r, A)}</div>
+            <div><div class="chart-wrap">${renderCementSchematic(c, r, A)}</div></div>
             <div class="specs-grid" style="grid-template-columns:1fr;">
               <div class="spec-row"><span class="spec-key">Lead Volume / Sacks</span><span class="spec-val">${A.fmt(bblDisp(r.leadVolBbl), 1)} ${volUnit()} · ${A.fmt(r.leadSacks, 0)} sk</span></div>
               <div class="spec-row"><span class="spec-key">Tail Volume / Sacks</span><span class="spec-val">${A.fmt(bblDisp(r.tailVolBbl), 1)} ${volUnit()} · ${A.fmt(r.tailSacks, 0)} sk</span></div>
