@@ -30,7 +30,11 @@ from petrocalc.production import (
 from petrocalc.reservoir.decline_curve import arps_decline_analysis
 from petrocalc.reservoir.near_wellbore import hawkins_skin, near_wellbore_oil_flow
 from petrocalc.reservoir.pvt_analysis import analyze_gas_fluid, analyze_oil_fluid
-from petrocalc.reservoir.volumetrics import calculate_ooip
+from petrocalc.reservoir.volumetrics import (
+    calculate_ooip,
+    monte_carlo_gas_volumetrics,
+    monte_carlo_oil_volumetrics,
+)
 
 
 def run_js_checks() -> dict:
@@ -48,6 +52,24 @@ for (const k of Object.keys(P.VLP_MODELS)) {
 }
 const out = {
   ooip: C.calculateOOIP({ areaAcres: 640, netPayFt: 35, porosity: 0.21, sw: 0.24, boRbStb: 1.28, recoveryFactor: 0.35 }),
+  mcOil: C.monteCarloOilVolumetrics({
+    areaAcres: { dist: 'triangular', low: 500, mode: 640, high: 820 },
+    netPayFt: { dist: 'triangular', low: 25, mode: 35, high: 48 },
+    porosity: { dist: 'normal', low: 0.16, mode: 0.21, high: 0.26 },
+    sw: { dist: 'uniform', low: 0.18, mode: 0.24, high: 0.30 },
+    boRbStb: { dist: 'triangular', low: 1.20, mode: 1.28, high: 1.38 },
+    recoveryFactor: { dist: 'triangular', low: 0.25, mode: 0.35, high: 0.45 },
+    iterations: 2000, seed: 42,
+  }),
+  mcGas: C.monteCarloGasVolumetrics({
+    areaAcres: { dist: 'triangular', low: 1200, mode: 1600, high: 2000 },
+    netPayFt: { dist: 'triangular', low: 35, mode: 52, high: 70 },
+    porosity: { dist: 'triangular', low: 0.14, mode: 0.18, high: 0.22 },
+    sw: { dist: 'triangular', low: 0.16, mode: 0.22, high: 0.30 },
+    bgRcfScf: { dist: 'triangular', low: 0.0040, mode: 0.0045, high: 0.0052 },
+    recoveryFactor: { dist: 'triangular', low: 0.65, mode: 0.78, high: 0.88 },
+    iterations: 1500, seed: 7,
+  }),
   retro: C.analyzeGasFluid({ fluidType: 'retrograde_condensate', pressurePsia: 3200, temperatureF: 230, gasGravity: 0.73, cgrStbMmscf: 110, condensateApi: 50, dewPointPsia: 4100 }),
   blackOil: C.analyzeOilFluid({ fluidType: 'black_oil', pressurePsia: 3200, temperatureF: 185, api: 34, gasGravity: 0.72, rsInitialScfStb: 620 }),
   dcaMod: C.arpsDeclineAnalysis({ qi: 1200, diAnnual: 0.62, b: 1.0, qEcon: 25, tMaxYr: 25, dMinAnnual: 0.08 }),
@@ -91,6 +113,28 @@ def check_close(label: str, py_val: float, js_val: float, rel_tol: float = 1e-8)
 def main() -> None:
     js = run_js_checks()
     check_close("OOIP (MMSTB)", calculate_ooip(640, 35, 0.21, 0.24, 1.28, 0.35).ooip_mmstb, js["ooip"]["ooipMmstb"])
+    py_mc_oil = monte_carlo_oil_volumetrics(
+        {"dist": "triangular", "low": 500, "mode": 640, "high": 820},
+        {"dist": "triangular", "low": 25, "mode": 35, "high": 48},
+        {"dist": "normal", "low": 0.16, "mode": 0.21, "high": 0.26},
+        {"dist": "uniform", "low": 0.18, "mode": 0.24, "high": 0.30},
+        {"dist": "triangular", "low": 1.20, "mode": 1.28, "high": 1.38},
+        {"dist": "triangular", "low": 0.25, "mode": 0.35, "high": 0.45},
+        iterations=2000, seed=42,
+    )
+    check_close("MC Oil EUR P90", py_mc_oil["recoverable"]["p90"], js["mcOil"]["recoverable"]["p90"])
+    check_close("MC Oil EUR P50", py_mc_oil["recoverable"]["p50"], js["mcOil"]["recoverable"]["p50"])
+    check_close("MC Oil EUR P10", py_mc_oil["recoverable"]["p10"], js["mcOil"]["recoverable"]["p10"])
+    py_mc_gas = monte_carlo_gas_volumetrics(
+        {"dist": "triangular", "low": 1200, "mode": 1600, "high": 2000},
+        {"dist": "triangular", "low": 35, "mode": 52, "high": 70},
+        {"dist": "triangular", "low": 0.14, "mode": 0.18, "high": 0.22},
+        {"dist": "triangular", "low": 0.16, "mode": 0.22, "high": 0.30},
+        {"dist": "triangular", "low": 0.0040, "mode": 0.0045, "high": 0.0052},
+        {"dist": "triangular", "low": 0.65, "mode": 0.78, "high": 0.88},
+        iterations=1500, seed=7,
+    )
+    check_close("MC Gas EUR P50", py_mc_gas["recoverable"]["p50"], js["mcGas"]["recoverable"]["p50"])
     check_close("Retrograde dropout", analyze_gas_fluid("retrograde_condensate", 3200, 230, 0.73, cgr_stb_mmscf=110, condensate_api=50, dew_point_psia=4100)["max_dropout_pct"], js["retro"]["maxDropoutPct"])
     check_close("Black Oil Pb", analyze_oil_fluid("black_oil", 3200, 185, api=34, gas_gravity=0.72, rs_initial_scf_stb=620)["pb_psia"], js["blackOil"]["pbPsia"])
     check_close("Arps Mod Hyp EUR", arps_decline_analysis(1200, 0.62, 1.0, 25, 25, d_min_annual=0.08).eur, js["dcaMod"]["eur"])
@@ -126,7 +170,7 @@ def main() -> None:
     check_close("Tubing Flowing BHP", calculate_production_and_tubing(850, 220, 700, oil_api=34, whp_psia=360, tvd_ft=8200)["flowing_bhp_psi"], js["tub"]["flowingBhpPsi"])
     check_close("Separator Min Dia", size_two_phase_separator("horizontal", 12, 2500, 550, 105)["min_diameter_in"], js["sepH"]["minDiameterIn"])
 
-    print("\nAll v0.4 Python ↔ JavaScript parity checks passed!")
+    print("\nAll Python ↔ JavaScript parity checks (incl. Monte Carlo) passed!")
 
 
 if __name__ == "__main__":

@@ -913,6 +913,156 @@ button, input, select, textarea {
   fill: rgba(11, 93, 107, 0.06);
 }
 
+.hist-bar-group {
+  cursor: crosshair;
+}
+
+.hist-bar-group .hist-bar {
+  transition: fill 100ms ease, opacity 100ms ease;
+}
+
+.hist-bar-group:hover .hist-bar {
+  fill: #b2630e;
+  opacity: 0.96;
+}
+
+.workbench.mc-wide {
+  grid-template-columns: minmax(380px, 468px) minmax(0, 1fr);
+}
+
+.mc-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11.5px;
+}
+
+.mc-table th {
+  text-align: left;
+  font-weight: 600;
+  font-size: 10.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--text-muted);
+  padding: 6px 4px;
+  border-bottom: 1px solid var(--border);
+}
+
+.mc-table td {
+  padding: 6px 3px;
+  border-bottom: 1px solid var(--border-subtle, #ece9e1);
+  vertical-align: middle;
+}
+
+.mc-table tr:last-child td {
+  border-bottom: none;
+}
+
+.mc-param-name {
+  font-weight: 500;
+  color: var(--text-primary);
+  line-height: 1.2;
+}
+
+.mc-param-unit {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text-muted);
+}
+
+.mc-table input {
+  width: 100%;
+  min-width: 56px;
+  max-width: 78px;
+  padding: 4px 5px;
+  font-size: 11.5px;
+  font-family: var(--font-mono);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg-input);
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.mc-table input:disabled {
+  background: var(--bg-subtle);
+  color: var(--text-muted);
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.mc-table select {
+  font-size: 11px;
+  padding: 4px 3px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg-input);
+  color: var(--text-primary);
+  width: 100%;
+  max-width: 90px;
+}
+
+.mc-controls-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: end;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.mc-controls-row .field {
+  flex: 1 1 92px;
+}
+
+.mc-btn-row {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.mc-btn-row .btn {
+  flex: 1;
+}
+
+.mc-pct-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.mc-pct-cell {
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.mc-pct-cell.highlight {
+  background: var(--accent-soft);
+  border-color: #b7d7dd;
+}
+
+.mc-pct-label {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.mc-pct-val {
+  font-family: var(--font-mono);
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
 .chart-tooltip {
   position: fixed;
   z-index: 120;
@@ -973,7 +1123,8 @@ button, input, select, textarea {
 
 /* ── Responsive ───────────────────────────────────────────────── */
 @media (max-width: 960px) {
-  .workbench {
+  .workbench,
+  .workbench.mc-wide {
     grid-template-columns: 1fr;
   }
   .header-inner {
@@ -994,6 +1145,9 @@ button, input, select, textarea {
 @media (max-width: 520px) {
   .form-grid {
     grid-template-columns: 1fr;
+  }
+  .mc-pct-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .gh-link span {
     display: none;

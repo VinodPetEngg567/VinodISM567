@@ -39,6 +39,8 @@ from petrocalc.reservoir.pvt_analysis import (
 from petrocalc.reservoir.volumetrics import (
     calculate_ogip,
     calculate_ooip,
+    monte_carlo_gas_volumetrics,
+    monte_carlo_oil_volumetrics,
     ooip_sensitivity,
 )
 
@@ -46,6 +48,8 @@ __all__ = [
     "calculate_ooip",
     "calculate_ogip",
     "ooip_sensitivity",
+    "monte_carlo_oil_volumetrics",
+    "monte_carlo_gas_volumetrics",
     "sutton_pseudocritical",
     "wichert_aziz_correction",
     "dak_z_factor",

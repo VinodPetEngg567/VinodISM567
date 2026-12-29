@@ -55,3 +55,52 @@ def test_volumetrics_validation():
         calculate_ooip(100, 20, 1.0, 0.2, 1.2)
     with pytest.raises(ValueError):
         calculate_ogip(100, 20, 0.2, 0.2)
+
+
+def test_monte_carlo_oil_and_gas_prms_ordering():
+    from petrocalc.reservoir.volumetrics import (
+        monte_carlo_gas_volumetrics,
+        monte_carlo_oil_volumetrics,
+    )
+
+    mc_oil = monte_carlo_oil_volumetrics(
+        area_acres={"dist": "triangular", "low": 500, "mode": 640, "high": 820},
+        net_pay_ft={"dist": "triangular", "low": 25, "mode": 35, "high": 48},
+        porosity={"dist": "normal", "low": 0.16, "mode": 0.21, "high": 0.26},
+        sw={"dist": "uniform", "low": 0.18, "mode": 0.24, "high": 0.30},
+        bo_rb_stb={"dist": "triangular", "low": 1.20, "mode": 1.28, "high": 1.38},
+        recovery_factor={"dist": "triangular", "low": 0.25, "mode": 0.35, "high": 0.45},
+        iterations=2000,
+        seed=42,
+    )
+    rec = mc_oil["recoverable"]
+    assert rec["p90"] < rec["p50"] < rec["p10"]
+    assert rec["p10_p90_ratio"] > 1.0
+    assert sum(b["count"] for b in rec["histogram"]) == 2000
+    assert len(rec["exceedance_curve"]) == 51
+    # Deterministic reproducibility for same seed
+    mc_oil_2 = monte_carlo_oil_volumetrics(
+        area_acres={"dist": "triangular", "low": 500, "mode": 640, "high": 820},
+        net_pay_ft={"dist": "triangular", "low": 25, "mode": 35, "high": 48},
+        porosity={"dist": "normal", "low": 0.16, "mode": 0.21, "high": 0.26},
+        sw={"dist": "uniform", "low": 0.18, "mode": 0.24, "high": 0.30},
+        bo_rb_stb={"dist": "triangular", "low": 1.20, "mode": 1.28, "high": 1.38},
+        recovery_factor={"dist": "triangular", "low": 0.25, "mode": 0.35, "high": 0.45},
+        iterations=2000,
+        seed=42,
+    )
+    assert mc_oil_2["recoverable"]["p50"] == pytest.approx(rec["p50"])
+
+    mc_gas = monte_carlo_gas_volumetrics(
+        area_acres={"dist": "triangular", "low": 1200, "mode": 1600, "high": 2000},
+        net_pay_ft={"dist": "triangular", "low": 35, "mode": 52, "high": 70},
+        porosity={"dist": "triangular", "low": 0.14, "mode": 0.18, "high": 0.22},
+        sw={"dist": "triangular", "low": 0.16, "mode": 0.22, "high": 0.30},
+        bg_rcf_scf={"dist": "triangular", "low": 0.0040, "mode": 0.0045, "high": 0.0052},
+        recovery_factor={"dist": "triangular", "low": 0.65, "mode": 0.78, "high": 0.88},
+        iterations=1500,
+        seed=7,
+    )
+    g_rec = mc_gas["recoverable"]
+    assert g_rec["p90"] < g_rec["p50"] < g_rec["p10"]
+    assert g_rec["p50"] < mc_gas["in_place"]["p50"]

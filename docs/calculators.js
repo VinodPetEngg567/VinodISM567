@@ -775,8 +775,173 @@
     };
   }
 
+  /* ── 6. Monte Carlo Probabilistic Volumetrics (Mulberry32) ──────── */
+  function createMulberry32(seed = 42) {
+    let state = seed >>> 0;
+    return () => {
+      state = (state + 0x6D2B79F5) >>> 0;
+      let t = state;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296.0;
+    };
+  }
+
+  function sampleDist(rng, spec, loBound, hiBound) {
+    const dist = String((spec && spec.dist) || 'triangular').toLowerCase();
+    const low = Number(spec.low);
+    const high = Number(spec.high);
+    const mode = spec.mode !== undefined ? Number(spec.mode) : 0.5 * (low + high);
+    if (!Number.isFinite(low) || !Number.isFinite(high) || high < low) {
+      throw new Error(`Distribution high (${high}) must be >= low (${low}).`);
+    }
+    let val;
+    if (dist === 'uniform') {
+      val = low + rng() * (high - low);
+    } else if (dist === 'normal') {
+      const u1 = Math.max(1e-12, rng());
+      const u2 = rng();
+      const z = Math.sqrt(-2.0 * Math.log(u1)) * Math.cos(2.0 * Math.PI * u2);
+      const std = Math.max(0.0, (high - low) / 4.0);
+      val = Math.min(high, Math.max(low, mode + z * std));
+    } else {
+      if (high === low) val = low;
+      else {
+        const modeC = Math.min(high, Math.max(low, mode));
+        const u = rng();
+        const fc = (modeC - low) / (high - low);
+        val = u < fc
+          ? low + Math.sqrt(u * (high - low) * (modeC - low))
+          : high - Math.sqrt((1.0 - u) * (high - low) * (high - modeC));
+      }
+    }
+    return Math.min(hiBound, Math.max(loBound, val));
+  }
+
+  function percentileSorted(sortedVals, pFrac) {
+    const n = sortedVals.length;
+    if (!n) return 0;
+    if (n === 1) return sortedVals[0];
+    const idx = pFrac * (n - 1);
+    const lo = Math.floor(idx);
+    const hi = Math.min(n - 1, lo + 1);
+    return sortedVals[lo] + (idx - lo) * (sortedVals[hi] - sortedVals[lo]);
+  }
+
+  function summarizeSamples(samples, bins = 24) {
+    const n = samples.length;
+    const s = [...samples].sort((a, b) => a - b);
+    let sum = 0;
+    for (let i = 0; i < n; i++) sum += s[i];
+    const mean = sum / n;
+    let varSum = 0;
+    for (let i = 0; i < n; i++) varSum += (s[i] - mean) ** 2;
+    const std = Math.sqrt(varSum / n);
+
+    const p99 = percentileSorted(s, 0.01);
+    const p90 = percentileSorted(s, 0.10);
+    const p75 = percentileSorted(s, 0.25);
+    const p50 = percentileSorted(s, 0.50);
+    const p25 = percentileSorted(s, 0.75);
+    const p10 = percentileSorted(s, 0.90);
+    const p01 = percentileSorted(s, 0.99);
+
+    const vMin = s[0], vMax = s[n - 1];
+    const span = vMax - vMin;
+    const binW = span > 0 ? span / bins : 1.0;
+    const counts = new Array(bins).fill(0);
+    for (let i = 0; i < n; i++) {
+      let idx = span > 0 ? Math.floor((s[i] - vMin) / binW) : 0;
+      if (idx >= bins) idx = bins - 1;
+      counts[idx]++;
+    }
+
+    const histogram = [];
+    let cumBelow = 0;
+    for (let i = 0; i < bins; i++) {
+      const cnt = counts[i];
+      const x0 = vMin + i * binW;
+      const x1 = x0 + binW;
+      histogram.push({
+        x0, x1, mid: 0.5 * (x0 + x1),
+        count: cnt,
+        freqPct: (cnt / n) * 100.0,
+        exceedPct: Math.max(0, (1.0 - (cumBelow + 0.5 * cnt) / n) * 100.0),
+      });
+      cumBelow += cnt;
+    }
+
+    const exceedanceCurve = [];
+    for (let i = 0; i <= 50; i++) {
+      exceedanceCurve.push({ value: percentileSorted(s, i / 50.0), exceedPct: (1.0 - i / 50.0) * 100.0 });
+    }
+
+    return {
+      mean, std, min: vMin, max: vMax,
+      p99, p90, p75, p50, p25, p10, p01,
+      p10P90Ratio: p90 > 0 ? p10 / p90 : 0,
+      histogram, exceedanceCurve,
+    };
+  }
+
+  function validateMcControls(iterations, bins) {
+    if (!Number.isFinite(iterations) || iterations < 100 || iterations > 50000) {
+      throw new Error(`Iterations must be between 100 and 50,000 (got ${iterations}).`);
+    }
+    if (!Number.isFinite(bins) || bins < 5 || bins > 60) {
+      throw new Error(`Histogram bins must be between 5 and 60 (got ${bins}).`);
+    }
+  }
+
+  function monteCarloOilVolumetrics({ areaAcres, netPayFt, porosity, sw, boRbStb, recoveryFactor, iterations = 5000, seed = 42, bins = 24 }) {
+    validateMcControls(iterations, bins);
+    const rng = createMulberry32(seed);
+    const ooipSamples = new Array(iterations);
+    const eurSamples = new Array(iterations);
+    for (let i = 0; i < iterations; i++) {
+      const a = sampleDist(rng, areaAcres, 1e-6, 1e9);
+      const h = sampleDist(rng, netPayFt, 1e-6, 1e6);
+      const phi = sampleDist(rng, porosity, 1e-4, 0.99);
+      const swV = sampleDist(rng, sw, 0.0, 0.99);
+      const bo = sampleDist(rng, boRbStb, 0.5, 10.0);
+      const rf = sampleDist(rng, recoveryFactor, 0.0, 1.0);
+      const ooip = (VOLUMETRIC_OIL_FACTOR * a * h * phi * (1.0 - swV)) / (bo * 1e6);
+      ooipSamples[i] = ooip;
+      eurSamples[i] = ooip * rf;
+    }
+    return {
+      iterations, seed,
+      inPlace: summarizeSamples(ooipSamples, bins),
+      recoverable: summarizeSamples(eurSamples, bins),
+    };
+  }
+
+  function monteCarloGasVolumetrics({ areaAcres, netPayFt, porosity, sw, bgRcfScf, recoveryFactor, iterations = 5000, seed = 42, bins = 24 }) {
+    validateMcControls(iterations, bins);
+    const rng = createMulberry32(seed);
+    const ogipSamples = new Array(iterations);
+    const eurSamples = new Array(iterations);
+    for (let i = 0; i < iterations; i++) {
+      const a = sampleDist(rng, areaAcres, 1e-6, 1e9);
+      const h = sampleDist(rng, netPayFt, 1e-6, 1e6);
+      const phi = sampleDist(rng, porosity, 1e-4, 0.99);
+      const swV = sampleDist(rng, sw, 0.0, 0.99);
+      const bg = sampleDist(rng, bgRcfScf, 1e-5, 1.0);
+      const rf = sampleDist(rng, recoveryFactor, 0.0, 1.0);
+      const ogip = (U.ACRE_TO_SQFT * a * h * phi * (1.0 - swV)) / (bg * 1e9);
+      ogipSamples[i] = ogip;
+      eurSamples[i] = ogip * rf;
+    }
+    return {
+      iterations, seed,
+      inPlace: summarizeSamples(ogipSamples, bins),
+      recoverable: summarizeSamples(eurSamples, bins),
+    };
+  }
+
   return {
     calculateOOIP, ooipSensitivity, calculateOGIP,
+    monteCarloOilVolumetrics, monteCarloGasVolumetrics,
     apiToSg, sgToApi, suttonPseudocritical, wichertAzizCorrection, papayZFactor, dakZFactor,
     calculateGasProperties, leeGonzalezEakinViscosity, recombinedWellstreamGravity,
     standingBubblePoint, standingRs, standingBo, vasquezBeggsCo, beggsRobinsonViscosity,

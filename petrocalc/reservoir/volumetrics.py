@@ -206,3 +206,224 @@ def calculate_ogip(
         mscf_per_acft=(ogip_scf / brv) / 1000.0,
         hydrocarbon_saturation=sg,
     )
+
+
+# ── Monte Carlo Probabilistic Volumetrics (Mulberry32 seeded PRNG) ─────────
+import math as _math
+
+
+class _Mulberry32:
+    """Bit-exact deterministic 32-bit PRNG matching JavaScript implementation."""
+
+    def __init__(self, seed: int = 42) -> None:
+        self._state = seed & 0xFFFFFFFF
+
+    def next_float(self) -> float:
+        self._state = (self._state + 0x6D2B79F5) & 0xFFFFFFFF
+        t = self._state
+        t = ((t ^ (t >> 15)) * (t | 1)) & 0xFFFFFFFF
+        t = (t ^ (t + (((t ^ (t >> 7)) * (t | 61)) & 0xFFFFFFFF))) & 0xFFFFFFFF
+        return ((t ^ (t >> 14)) & 0xFFFFFFFF) / 4294967296.0
+
+
+def _sample_dist(rng: _Mulberry32, spec: Dict[str, float | str], lo_bound: float, hi_bound: float) -> float:
+    dist = str(spec.get("dist", "triangular")).lower()
+    low = float(spec["low"])
+    mode = float(spec.get("mode", 0.5 * (low + float(spec["high"]))))
+    high = float(spec["high"])
+    if high < low:
+        raise ValueError(f"Distribution high ({high}) must be >= low ({low}).")
+
+    if dist == "uniform":
+        val = low + rng.next_float() * (high - low)
+    elif dist == "normal":
+        # Box-Muller transform using mean=mode, std=(high - low) / 4 (approx 95% within [low, high])
+        u1 = max(1e-12, rng.next_float())
+        u2 = rng.next_float()
+        z = _math.sqrt(-2.0 * _math.log(u1)) * _math.cos(2.0 * _math.pi * u2)
+        std = max(0.0, (high - low) / 4.0)
+        val = mode + z * std
+        val = min(high, max(low, val))
+    else:
+        # Triangular distribution
+        if high == low:
+            val = low
+        else:
+            mode_c = min(high, max(low, mode))
+            u = rng.next_float()
+            fc = (mode_c - low) / (high - low)
+            if u < fc:
+                val = low + _math.sqrt(u * (high - low) * (mode_c - low))
+            else:
+                val = high - _math.sqrt((1.0 - u) * (high - low) * (high - mode_c))
+
+    return min(hi_bound, max(lo_bound, val))
+
+
+def _percentile_sorted(sorted_vals: List[float], p_frac: float) -> float:
+    n = len(sorted_vals)
+    if n == 0:
+        return 0.0
+    if n == 1:
+        return sorted_vals[0]
+    idx = p_frac * (n - 1)
+    lo = int(_math.floor(idx))
+    hi = min(n - 1, lo + 1)
+    return sorted_vals[lo] + (idx - lo) * (sorted_vals[hi] - sorted_vals[lo])
+
+
+def _summarize_samples(samples: List[float], bins: int = 24) -> Dict[str, object]:
+    n = len(samples)
+    s = sorted(samples)
+    mean = sum(s) / n
+    var = sum((x - mean) ** 2 for x in s) / n
+    std = _math.sqrt(var)
+
+    # SPE-PRMS convention: P90 = 10th percentile (90% chance of exceeding), P10 = 90th percentile
+    p99 = _percentile_sorted(s, 0.01)
+    p90 = _percentile_sorted(s, 0.10)
+    p75 = _percentile_sorted(s, 0.25)
+    p50 = _percentile_sorted(s, 0.50)
+    p25 = _percentile_sorted(s, 0.75)
+    p10 = _percentile_sorted(s, 0.90)
+    p01 = _percentile_sorted(s, 0.99)
+
+    v_min, v_max = s[0], s[-1]
+    span = v_max - v_min
+    bin_w = span / bins if span > 0.0 else 1.0
+    counts = [0] * bins
+    for val in s:
+        idx = int((val - v_min) / bin_w) if span > 0.0 else 0
+        if idx >= bins:
+            idx = bins - 1
+        counts[idx] += 1
+
+    histogram: List[Dict[str, float]] = []
+    cum_below = 0
+    for i, cnt in enumerate(counts):
+        x0 = v_min + i * bin_w
+        x1 = x0 + bin_w
+        mid = 0.5 * (x0 + x1)
+        freq_pct = (cnt / n) * 100.0
+        exceed_pct = max(0.0, (1.0 - (cum_below + 0.5 * cnt) / n) * 100.0)
+        cum_below += cnt
+        histogram.append(
+            {
+                "x0": x0,
+                "x1": x1,
+                "mid": mid,
+                "count": float(cnt),
+                "freq_pct": freq_pct,
+                "exceed_pct": exceed_pct,
+            }
+        )
+
+    # Smooth 51-point exceedance S-curve (reverse CDF)
+    exceedance_curve = [
+        {"value": _percentile_sorted(s, i / 50.0), "exceed_pct": (1.0 - i / 50.0) * 100.0}
+        for i in range(51)
+    ]
+
+    return {
+        "mean": mean,
+        "std": std,
+        "min": v_min,
+        "max": v_max,
+        "p99": p99,
+        "p90": p90,
+        "p75": p75,
+        "p50": p50,
+        "p25": p25,
+        "p10": p10,
+        "p01": p01,
+        "p10_p90_ratio": (p10 / p90) if p90 > 0.0 else 0.0,
+        "histogram": histogram,
+        "exceedance_curve": exceedance_curve,
+    }
+
+
+def _validate_mc_controls(iterations: int, bins: int) -> None:
+    if iterations < 100 or iterations > 50000:
+        raise ValueError(f"iterations must be between 100 and 50,000 (got {iterations})")
+    if bins < 5 or bins > 60:
+        raise ValueError(f"bins must be between 5 and 60 (got {bins})")
+
+
+def monte_carlo_oil_volumetrics(
+    area_acres: Dict[str, float | str],
+    net_pay_ft: Dict[str, float | str],
+    porosity: Dict[str, float | str],
+    sw: Dict[str, float | str],
+    bo_rb_stb: Dict[str, float | str],
+    recovery_factor: Dict[str, float | str],
+    iterations: int = 5000,
+    seed: int = 42,
+    bins: int = 24,
+) -> Dict[str, object]:
+    """Run seeded Monte Carlo simulation for Oil STOIIP [MMSTB] and Recoverable EUR [MMSTB].
+
+    Each parameter dict has ``{"dist": "triangular"|"uniform"|"normal", "low", "mode", "high"}``.
+    Porosity, Sw, and recovery_factor are fractions (0–1).
+    """
+    _validate_mc_controls(iterations, bins)
+    rng = _Mulberry32(seed)
+    ooip_samples: List[float] = []
+    eur_samples: List[float] = []
+
+    for _ in range(iterations):
+        a = _sample_dist(rng, area_acres, 1e-6, 1e9)
+        h = _sample_dist(rng, net_pay_ft, 1e-6, 1e6)
+        phi = _sample_dist(rng, porosity, 1e-4, 0.99)
+        sw_v = _sample_dist(rng, sw, 0.0, 0.99)
+        bo = _sample_dist(rng, bo_rb_stb, 0.5, 10.0)
+        rf = _sample_dist(rng, recovery_factor, 0.0, 1.0)
+        ooip = (VOLUMETRIC_OIL_FACTOR * a * h * phi * (1.0 - sw_v)) / (bo * 1e6)
+        ooip_samples.append(ooip)
+        eur_samples.append(ooip * rf)
+
+    return {
+        "iterations": iterations,
+        "seed": seed,
+        "in_place": _summarize_samples(ooip_samples, bins=bins),
+        "recoverable": _summarize_samples(eur_samples, bins=bins),
+    }
+
+
+def monte_carlo_gas_volumetrics(
+    area_acres: Dict[str, float | str],
+    net_pay_ft: Dict[str, float | str],
+    porosity: Dict[str, float | str],
+    sw: Dict[str, float | str],
+    bg_rcf_scf: Dict[str, float | str],
+    recovery_factor: Dict[str, float | str],
+    iterations: int = 5000,
+    seed: int = 42,
+    bins: int = 24,
+) -> Dict[str, object]:
+    """Run seeded Monte Carlo simulation for Gas OGIP [Bcf] and Recoverable EUR [Bcf].
+
+    Each parameter dict has ``{"dist": "triangular"|"uniform"|"normal", "low", "mode", "high"}``.
+    Porosity, Sw, and recovery_factor are fractions (0–1). Bg is in rcf/scf.
+    """
+    _validate_mc_controls(iterations, bins)
+    rng = _Mulberry32(seed)
+    ogip_samples: List[float] = []
+    eur_samples: List[float] = []
+
+    for _ in range(iterations):
+        a = _sample_dist(rng, area_acres, 1e-6, 1e9)
+        h = _sample_dist(rng, net_pay_ft, 1e-6, 1e6)
+        phi = _sample_dist(rng, porosity, 1e-4, 0.99)
+        sw_v = _sample_dist(rng, sw, 0.0, 0.99)
+        bg = _sample_dist(rng, bg_rcf_scf, 1e-5, 1.0)
+        rf = _sample_dist(rng, recovery_factor, 0.0, 1.0)
+        ogip = (ACRE_TO_SQFT * a * h * phi * (1.0 - sw_v)) / (bg * 1e9)
+        ogip_samples.append(ogip)
+        eur_samples.append(ogip * rf)
+
+    return {
+        "iterations": iterations,
+        "seed": seed,
+        "in_place": _summarize_samples(ogip_samples, bins=bins),
+        "recoverable": _summarize_samples(eur_samples, bins=bins),
+    }

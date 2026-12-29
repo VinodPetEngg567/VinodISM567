@@ -33,6 +33,21 @@
       bgRcfScf: 0.0048,
       gasRfPct: 78,
       sensitivityPct: 15,
+      mode: 'deterministic', // 'deterministic' | 'monte_carlo'
+      mcTarget: 'recoverable', // 'recoverable' | 'in_place'
+      mcIterations: 5000,
+      mcSeed: 42,
+      mcBins: 24,
+      mc: {
+        area: { dist: 'triangular', low: 500, mode: 640, high: 820 },
+        netPay: { dist: 'triangular', low: 25, mode: 35, high: 48 },
+        porosity: { dist: 'normal', low: 16, mode: 21, high: 26 },
+        sw: { dist: 'triangular', low: 18, mode: 24, high: 30 },
+        bo: { dist: 'triangular', low: 1.20, mode: 1.28, high: 1.38 },
+        oilRf: { dist: 'triangular', low: 25, mode: 35, high: 45 },
+        bg: { dist: 'triangular', low: 0.0040, mode: 0.0045, high: 0.0052 },
+        gasRf: { dist: 'triangular', low: 65, mode: 78, high: 88 },
+      },
     },
 
     pvt: {
@@ -368,6 +383,84 @@
     `;
   }
 
+  function renderHistogramChart(hist, stats, unitStr, xLabel, barColor = '#0b5d6b') {
+    const W = 620, H = 256, padL = 52, padR = 24, padT = 38, padB = 40;
+    const plotW = W - padL - padR, plotH = H - padT - padB;
+    const xMin = hist[0].x0;
+    const xMax = Math.max(xMin + 1e-6, hist[hist.length - 1].x1);
+    const maxPct = Math.max(1, ...hist.map((b) => b.freqPct)) * 1.15;
+
+    const sx = (v) => padL + ((v - xMin) / (xMax - xMin)) * plotW;
+    const sy = (p) => padT + plotH - (p / maxPct) * plotH;
+
+    const yTicks = svgTicks(0, maxPct, 5).filter((t) => t >= 0 && t <= maxPct);
+    const xTicks = svgTicks(xMin, xMax, 6).filter((t) => t >= xMin - 1e-9 && t <= xMax + 1e-9);
+
+    const grid = [
+      ...yTicks.map((t) => `
+        <line x1="${padL}" y1="${sy(t).toFixed(1)}" x2="${W - padR}" y2="${sy(t).toFixed(1)}" stroke="#e9e6de" stroke-width="1"/>
+        <text x="${padL - 8}" y="${(sy(t) + 3.5).toFixed(1)}" text-anchor="end" font-family="IBM Plex Mono, monospace" font-size="10" fill="#6f7e89">${fmt(t, t < 10 ? 1 : 0)}%</text>
+      `),
+      ...xTicks.map((t) => `
+        <text x="${sx(t).toFixed(1)}" y="${H - padB + 15}" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="10" fill="#6f7e89">${fmt(t, t < 10 ? 2 : 1)}</text>
+      `),
+    ].join('');
+
+    const bars = hist.map((b) => {
+      const bx = sx(b.x0);
+      const bw = Math.max(1.5, sx(b.x1) - bx - 1.5);
+      const by = sy(b.freqPct);
+      const bh = Math.max(0, padT + plotH - by);
+      return `
+        <g class="hist-bar-group" data-h-lo="${fmt(b.x0, 2)}" data-h-hi="${fmt(b.x1, 2)}" data-h-cnt="${b.count.toLocaleString('en-US')}" data-h-pct="${fmt(b.freqPct, 2)}" data-h-exc="${fmt(b.exceedPct, 1)}" data-h-unit="${escapeHtml(unitStr)}">
+          <rect x="${bx.toFixed(1)}" y="${padT}" width="${Math.max(1.5, sx(b.x1) - bx).toFixed(1)}" height="${plotH}" fill="transparent"/>
+          <rect class="hist-bar" x="${(bx + 0.75).toFixed(1)}" y="${by.toFixed(1)}" width="${bw.toFixed(1)}" height="${bh.toFixed(1)}" rx="1.5" fill="${barColor}" opacity="0.86"/>
+        </g>
+      `;
+    }).join('');
+
+    // Place vertical markers with two-tier collision-avoiding labels
+    const rawMarkers = [
+      { key: 'P90', val: stats.p90, color: '#c97d2f', dash: '4 3' },
+      { key: 'P50', val: stats.p50, color: '#13202a', dash: '4 3' },
+      { key: 'Mean', val: stats.mean, color: '#6b3fa0', dash: '2 2' },
+      { key: 'P10', val: stats.p10, color: '#1b7a54', dash: '4 3' },
+    ].filter((m) => Number.isFinite(m.val) && m.val >= xMin && m.val <= xMax)
+     .sort((a, b) => a.val - b.val);
+
+    const rowLastX = [-1000, -1000];
+    const markersSvg = rawMarkers.map((m) => {
+      const mx = sx(m.val);
+      const label = `${m.key} ${fmt(m.val, m.val < 10 ? 2 : 1)}`;
+      const estW = label.length * 5.6 + 8;
+      // Pick top row (y=12) or second row (y=25) to avoid overlap
+      let row = 0;
+      if (mx - estW / 2 < rowLastX[0] + 6) {
+        if (mx - estW / 2 >= rowLastX[1] + 6) row = 1;
+        else row = rowLastX[0] <= rowLastX[1] ? 0 : 1;
+      }
+      const lx = Math.min(W - padR - estW / 2, Math.max(padL + estW / 2, mx));
+      rowLastX[row] = lx + estW / 2;
+      const ly = row === 0 ? 13 : 27;
+      return `
+        <line x1="${mx.toFixed(1)}" y1="${padT}" x2="${mx.toFixed(1)}" y2="${H - padB}" stroke="${m.color}" stroke-width="1.5" stroke-dasharray="${m.dash}"/>
+        <line x1="${mx.toFixed(1)}" y1="${ly + 3}" x2="${mx.toFixed(1)}" y2="${padT}" stroke="${m.color}" stroke-width="0.9" opacity="0.5"/>
+        <text x="${lx.toFixed(1)}" y="${ly}" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="9.5" font-weight="600" fill="${m.color}">${escapeHtml(label)}</text>
+      `;
+    }).join('');
+
+    return `
+      <svg class="chart-interactive" viewBox="0 0 ${W} ${H}" role="img" aria-label="Monte Carlo probability histogram">
+        <rect x="${padL}" y="${padT}" width="${plotW}" height="${plotH}" fill="#fcfbf8" stroke="#ddd9cf" stroke-width="1"/>
+        ${grid}
+        ${bars}
+        ${markersSvg}
+        <text x="${padL + plotW / 2}" y="${H - 7}" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="10.5" fill="#4a5a66">${escapeHtml(xLabel)}</text>
+        <text transform="translate(14,${padT + plotH / 2}) rotate(-90)" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="10.5" fill="#4a5a66">Frequency (%)</text>
+      </svg>
+    `;
+  }
+
   function renderLineChart({
     width = 620, height = 260, series = [], xLabel, yLabel, xMin, xMax, yMin, yMax,
     scatter = [], marker = null, hLines = [], vBand = null, vLine = null,
@@ -515,6 +608,18 @@
       return;
     }
 
+    const hBar = e.target.closest?.('.hist-bar-group');
+    if (hBar) {
+      const unit = hBar.dataset.hUnit;
+      positionTooltip(e.clientX, e.clientY, `
+        <div class="tt-head">${hBar.dataset.hLo} – ${hBar.dataset.hHi} ${escapeHtml(unit)}</div>
+        <div class="tt-row"><span class="tt-label"><span class="tt-dot" style="background:#4dd0e1;"></span>Trials</span><span class="tt-val">${hBar.dataset.hCnt}</span></div>
+        <div class="tt-row"><span class="tt-label"><span class="tt-dot" style="background:#e59d45;"></span>Frequency</span><span class="tt-val">${hBar.dataset.hPct}%</span></div>
+        <div class="tt-row"><span class="tt-label">Exceedance (mid)</span><span class="tt-val">P${hBar.dataset.hExc}</span></div>
+      `);
+      return;
+    }
+
     const svg = e.target.closest?.('svg[data-chart-id]');
     if (!svg) { hideChartTooltip(); return; }
     const cfg = chartRegistry.get(svg.dataset.chartId);
@@ -641,127 +746,439 @@
   }
 
   /* ── Tool 1: Volumetrics ───────────────────────────────────────── */
-  function renderVolumetrics(ws) {
-    const v = state.vol, isOil = v.fluid === 'oil';
-    let resultsHtml = '';
-    try {
-      if (isOil) {
-        const params = { areaAcres: v.areaAcres, netPayFt: v.netPayFt, porosity: v.porosityPct / 100, sw: v.swPct / 100, boRbStb: v.bo, recoveryFactor: v.rfPct / 100 };
-        const r = C.calculateOOIP(params);
-        const sens = C.ooipSensitivity(params, v.sensitivityPct / 100).map((s) => ({ parameter: s.parameter, low: toDisp.oilVolMM(s.lowCaseMmstb), high: toDisp.oilVolMM(s.highCaseMmstb) }));
-        const ooipDisp = toDisp.oilVolMM(r.ooipMmstb), recDisp = toDisp.oilVolMM(r.recoverableMmstb);
-        const hcpvDisp = isSI() ? U.acreFtToM3(r.hydrocarbonPoreVolumeAcft) / 1e6 : r.hydrocarbonPoreVolumeRb / 1e6;
-        const brvDisp = isSI() ? U.acreFtToM3(r.bulkRockVolumeAcft) / 1e6 : r.bulkRockVolumeAcft;
-        const brvUnit = isSI() ? '10⁶ m³' : 'acre-ft';
+  function syncVolMcFromDet() {
+    const v = state.vol;
+    const clamp = (val, lo, hi) => Math.min(hi, Math.max(lo, val));
+    const roundTo = (val, dp) => Number(val.toFixed(dp));
+    const tri = (center, frac, loB, hiB, dp = 2) => {
+      const c = clamp(center, loB, hiB);
+      return {
+        low: roundTo(clamp(c * (1 - frac), loB, hiB), dp),
+        mode: roundTo(c, dp),
+        high: roundTo(clamp(c * (1 + frac), loB, hiB), dp),
+      };
+    };
+    Object.assign(v.mc.area, tri(v.areaAcres, 0.20, 1, 1e8, 0));
+    Object.assign(v.mc.netPay, tri(v.netPayFt, 0.20, 1, 1e5, 1));
+    Object.assign(v.mc.porosity, tri(v.porosityPct, 0.15, 0.5, 50, 1));
+    Object.assign(v.mc.sw, tri(v.swPct, 0.15, 0, 95, 1));
+    Object.assign(v.mc.bo, tri(v.bo, 0.08, 0.8, 5.0, 3));
+    Object.assign(v.mc.oilRf, tri(v.rfPct, 0.15, 1, 95, 1));
+    let bgCenter = v.bgRcfScf;
+    if (v.gasBgMode === 'ptz') {
+      try {
+        bgCenter = C.calculateOGIP({
+          areaAcres: v.areaAcres, netPayFt: v.netPayFt,
+          porosity: v.porosityPct / 100, sw: v.swPct / 100,
+          bgRcfScf: null, pressurePsia: v.pressurePsia,
+          temperatureF: v.temperatureF, zFactor: v.zFactor,
+          recoveryFactor: v.gasRfPct / 100,
+        }).bgRcfScf;
+      } catch (_) { /* keep existing bgRcfScf */ }
+    }
+    Object.assign(v.mc.bg, tri(bgCenter, 0.08, 0.0001, 0.5, 5));
+    Object.assign(v.mc.gasRf, tri(v.gasRfPct, 0.15, 5, 98, 1));
+  }
 
-        resultsHtml = `
-          <div class="kpi-grid">
-            <div class="kpi-card oil"><div class="kpi-label">OOIP / STOIIP</div><div class="kpi-value">${fmt(ooipDisp, 2)}</div><div class="kpi-unit">${unitLabel.oilVolMM()}</div></div>
-            <div class="kpi-card primary"><div class="kpi-label">Recoverable Reserves (EUR)</div><div class="kpi-value">${fmt(recDisp, 2)}</div><div class="kpi-unit">${unitLabel.oilVolMM()} (${fmt(v.rfPct, 1)}% RF)</div></div>
-            <div class="kpi-card"><div class="kpi-label">Hydrocarbon Pore Volume</div><div class="kpi-value">${fmt(hcpvDisp, 2)}</div><div class="kpi-unit">${isSI() ? '10⁶ rm³' : 'MMrb'}</div></div>
-            <div class="kpi-card"><div class="kpi-label">Oil Saturation (So)</div><div class="kpi-value">${fmt(r.hydrocarbonSaturation * 100, 1)}%</div><div class="kpi-unit">${isSI() ? `${fmt(r.stbPerAcft * (U.BBL_TO_M3 / U.ACRE_FT_TO_M3) * 1000, 1)} sm³/10³ m³` : `${fmt(r.stbPerAcft, 0)} STB/ac-ft`}</div></div>
-          </div>
-          <div class="panel">
-            <div class="panel-header"><h2 class="panel-title">Sensitivity Tornado (±${fmt(v.sensitivityPct, 0)}% on Recoverable Oil)</h2><button class="btn btn-sm" id="btn-copy-vol" type="button">Copy summary</button></div>
-            <div class="panel-body">
-              <div class="chart-wrap">${renderTornadoChart(sens, unitLabel.oilVolMM(), recDisp)}</div>
-              <div class="chart-legend">
-                <span class="legend-item"><span class="legend-swatch" style="background:#c97d2f;height:8px;"></span>Downside (−${fmt(v.sensitivityPct, 0)}%)</span>
-                <span class="legend-item"><span class="legend-swatch" style="background:#0b5d6b;height:8px;"></span>Upside (+${fmt(v.sensitivityPct, 0)}%)</span>
-              </div>
-              <div class="specs-grid" style="margin-top:12px;">
-                <div class="spec-row"><span class="spec-key">Bulk Rock Volume</span><span class="spec-val">${fmt(brvDisp, isSI() ? 2 : 0)} ${brvUnit}</span></div>
-                <div class="spec-row"><span class="spec-key">Pore Volume</span><span class="spec-val">${fmt(isSI() ? U.acreFtToM3(r.poreVolumeAcft) / 1e6 : r.poreVolumeAcft, isSI() ? 2 : 0)} ${brvUnit}</span></div>
-                <div class="spec-row"><span class="spec-key">Total STOIIP</span><span class="spec-val">${fmt(toDisp.oilVol(r.ooipStb), 0)} ${unitLabel.oilVol()}</span></div>
-                <div class="spec-row"><span class="spec-key">Total Recoverable</span><span class="spec-val">${fmt(toDisp.oilVol(r.recoverableStb), 0)} ${unitLabel.oilVol()}</span></div>
-              </div>
+  function renderVolumetrics(ws) {
+    const v = state.vol, isOil = v.fluid === 'oil', isMC = v.mode === 'monte_carlo';
+    let resultsHtml = '';
+    let inputsHtml = '';
+    let mcResultDisp = null;
+    let mcActiveDisp = null;
+    let mcUnitStr = isOil ? unitLabel.oilVolMM() : unitLabel.gasVolBcf();
+
+    if (!isMC) {
+      try {
+        if (isOil) {
+          const params = { areaAcres: v.areaAcres, netPayFt: v.netPayFt, porosity: v.porosityPct / 100, sw: v.swPct / 100, boRbStb: v.bo, recoveryFactor: v.rfPct / 100 };
+          const r = C.calculateOOIP(params);
+          const sens = C.ooipSensitivity(params, v.sensitivityPct / 100).map((s) => ({ parameter: s.parameter, low: toDisp.oilVolMM(s.lowCaseMmstb), high: toDisp.oilVolMM(s.highCaseMmstb) }));
+          const ooipDisp = toDisp.oilVolMM(r.ooipMmstb), recDisp = toDisp.oilVolMM(r.recoverableMmstb);
+          const hcpvDisp = isSI() ? U.acreFtToM3(r.hydrocarbonPoreVolumeAcft) / 1e6 : r.hydrocarbonPoreVolumeRb / 1e6;
+          const brvDisp = isSI() ? U.acreFtToM3(r.bulkRockVolumeAcft) / 1e6 : r.bulkRockVolumeAcft;
+          const brvUnit = isSI() ? '10⁶ m³' : 'acre-ft';
+
+          resultsHtml = `
+            <div class="kpi-grid">
+              <div class="kpi-card oil"><div class="kpi-label">OOIP / STOIIP</div><div class="kpi-value">${fmt(ooipDisp, 2)}</div><div class="kpi-unit">${unitLabel.oilVolMM()}</div></div>
+              <div class="kpi-card primary"><div class="kpi-label">Recoverable Reserves (EUR)</div><div class="kpi-value">${fmt(recDisp, 2)}</div><div class="kpi-unit">${unitLabel.oilVolMM()} (${fmt(v.rfPct, 1)}% RF)</div></div>
+              <div class="kpi-card"><div class="kpi-label">Hydrocarbon Pore Volume</div><div class="kpi-value">${fmt(hcpvDisp, 2)}</div><div class="kpi-unit">${isSI() ? '10⁶ rm³' : 'MMrb'}</div></div>
+              <div class="kpi-card"><div class="kpi-label">Oil Saturation (So)</div><div class="kpi-value">${fmt(r.hydrocarbonSaturation * 100, 1)}%</div><div class="kpi-unit">${isSI() ? `${fmt(r.stbPerAcft * (U.BBL_TO_M3 / U.ACRE_FT_TO_M3) * 1000, 1)} sm³/10³ m³` : `${fmt(r.stbPerAcft, 0)} STB/ac-ft`}</div></div>
             </div>
-          </div>
-          <div class="formula-strip"><div class="formula-eq">STOIIP [STB] = 7758 × A [ac] × h [ft] × φ × (1 − Sw) / Bo [rb/STB] &nbsp;·&nbsp; EUR = STOIIP × RF</div><div class="formula-ref">Mirrored by petrocalc/reservoir/volumetrics.py</div></div>
-        `;
-      } else {
-        const res = C.calculateOGIP({ areaAcres: v.areaAcres, netPayFt: v.netPayFt, porosity: v.porosityPct / 100, sw: v.swPct / 100, bgRcfScf: v.gasBgMode === 'bg' ? v.bgRcfScf : null, pressurePsia: v.gasBgMode === 'ptz' ? v.pressurePsia : null, temperatureF: v.gasBgMode === 'ptz' ? v.temperatureF : null, zFactor: v.gasBgMode === 'ptz' ? v.zFactor : null, recoveryFactor: v.gasRfPct / 100 });
-        const ogipDisp = toDisp.gasVolBcf(res.ogipBcf), recDisp = toDisp.gasVolBcf(res.recoverableBcf);
-        resultsHtml = `
-          <div class="kpi-grid">
-            <div class="kpi-card gas"><div class="kpi-label">OGIP / GIIP</div><div class="kpi-value">${fmt(ogipDisp, 2)}</div><div class="kpi-unit">${unitLabel.gasVolBcf()}</div></div>
-            <div class="kpi-card primary"><div class="kpi-label">Recoverable Gas (EUR)</div><div class="kpi-value">${fmt(recDisp, 2)}</div><div class="kpi-unit">${unitLabel.gasVolBcf()} (${fmt(v.gasRfPct, 1)}% RF)</div></div>
-            <div class="kpi-card"><div class="kpi-label">Gas FVF (Bg)</div><div class="kpi-value">${res.bgRcfScf.toFixed(5)}</div><div class="kpi-unit">${unitLabel.bg()}</div></div>
-            <div class="kpi-card"><div class="kpi-label">Expansion Factor (Eg)</div><div class="kpi-value">${fmt(res.expansionFactorScfRcf, 1)}</div><div class="kpi-unit">scf/rcf (sm³/rm³)</div></div>
-          </div>
-          <div class="panel">
-            <div class="panel-header"><h2 class="panel-title">Reservoir Volume Summary</h2><button class="btn btn-sm" id="btn-copy-vol" type="button">Copy summary</button></div>
-            <div class="panel-body">
-              <div class="specs-grid">
-                <div class="spec-row"><span class="spec-key">Bulk Rock Volume</span><span class="spec-val">${fmt(isSI() ? U.acreFtToM3(res.bulkRockVolumeAcft) / 1e6 : res.bulkRockVolumeAcft, isSI() ? 2 : 0)} ${isSI() ? '10⁶ m³' : 'acre-ft'}</span></div>
-                <div class="spec-row"><span class="spec-key">Hydrocarbon Pore Volume</span><span class="spec-val">${fmt(isSI() ? U.acreFtToM3(res.hydrocarbonPoreVolumeAcft) / 1e6 : res.hydrocarbonPoreVolumeAcft, isSI() ? 2 : 0)} ${isSI() ? '10⁶ m³' : 'acre-ft'}</span></div>
-                <div class="spec-row"><span class="spec-key">Gas Saturation (Sg)</span><span class="spec-val">${fmt(res.hydrocarbonSaturation * 100, 1)}%</span></div>
-                <div class="spec-row"><span class="spec-key">Unit Recovery Density</span><span class="spec-val">${isSI() ? `${fmt(res.mscfPerAcft * 1000 * (U.SCF_TO_SM3 / U.ACRE_FT_TO_M3), 1)} sm³/m³` : `${fmt(res.mscfPerAcft, 1)} Mscf/ac-ft`}</span></div>
-              </div>
-              <div style="margin-top:16px;">
-                <div class="drive-bar">
-                  <div class="drive-seg" style="width:${Math.min(100, Math.max(0, v.gasRfPct))}%;background:#1b7a54;">${v.gasRfPct >= 14 ? `EUR ${fmt(recDisp, 1)}` : ''}</div>
-                  <div class="drive-seg" style="width:${Math.max(0, 100 - v.gasRfPct)}%;background:#b8c4cc;color:#13202a;">${(100 - v.gasRfPct) >= 14 ? `Residual ${fmt(ogipDisp - recDisp, 1)}` : ''}</div>
+            <div class="panel">
+              <div class="panel-header"><h2 class="panel-title">Sensitivity Tornado (±${fmt(v.sensitivityPct, 0)}% on Recoverable Oil)</h2><button class="btn btn-sm" id="btn-copy-vol" type="button">Copy summary</button></div>
+              <div class="panel-body">
+                <div class="chart-wrap">${renderTornadoChart(sens, unitLabel.oilVolMM(), recDisp)}</div>
+                <div class="chart-legend">
+                  <span class="legend-item"><span class="legend-swatch" style="background:#c97d2f;height:8px;"></span>Downside (−${fmt(v.sensitivityPct, 0)}%)</span>
+                  <span class="legend-item"><span class="legend-swatch" style="background:#0b5d6b;height:8px;"></span>Upside (+${fmt(v.sensitivityPct, 0)}%)</span>
+                </div>
+                <div class="specs-grid" style="margin-top:12px;">
+                  <div class="spec-row"><span class="spec-key">Bulk Rock Volume</span><span class="spec-val">${fmt(brvDisp, isSI() ? 2 : 0)} ${brvUnit}</span></div>
+                  <div class="spec-row"><span class="spec-key">Pore Volume</span><span class="spec-val">${fmt(isSI() ? U.acreFtToM3(r.poreVolumeAcft) / 1e6 : r.poreVolumeAcft, isSI() ? 2 : 0)} ${brvUnit}</span></div>
+                  <div class="spec-row"><span class="spec-key">Total STOIIP</span><span class="spec-val">${fmt(toDisp.oilVol(r.ooipStb), 0)} ${unitLabel.oilVol()}</span></div>
+                  <div class="spec-row"><span class="spec-key">Total Recoverable</span><span class="spec-val">${fmt(toDisp.oilVol(r.recoverableStb), 0)} ${unitLabel.oilVol()}</span></div>
                 </div>
               </div>
             </div>
-          </div>
-          <div class="formula-strip"><div class="formula-eq">OGIP [scf] = 43560 × A [ac] × h [ft] × φ × (1 − Sw) / Bg [rcf/scf]</div><div class="formula-ref">Mirrored by petrocalc/reservoir/volumetrics.py</div></div>
-        `;
+            <div class="formula-strip"><div class="formula-eq">STOIIP [STB] = 7758 × A [ac] × h [ft] × φ × (1 − Sw) / Bo [rb/STB] &nbsp;·&nbsp; EUR = STOIIP × RF</div><div class="formula-ref">Mirrored by petrocalc/reservoir/volumetrics.py</div></div>
+          `;
+        } else {
+          const res = C.calculateOGIP({ areaAcres: v.areaAcres, netPayFt: v.netPayFt, porosity: v.porosityPct / 100, sw: v.swPct / 100, bgRcfScf: v.gasBgMode === 'bg' ? v.bgRcfScf : null, pressurePsia: v.gasBgMode === 'ptz' ? v.pressurePsia : null, temperatureF: v.gasBgMode === 'ptz' ? v.temperatureF : null, zFactor: v.gasBgMode === 'ptz' ? v.zFactor : null, recoveryFactor: v.gasRfPct / 100 });
+          const ogipDisp = toDisp.gasVolBcf(res.ogipBcf), recDisp = toDisp.gasVolBcf(res.recoverableBcf);
+          resultsHtml = `
+            <div class="kpi-grid">
+              <div class="kpi-card gas"><div class="kpi-label">OGIP / GIIP</div><div class="kpi-value">${fmt(ogipDisp, 2)}</div><div class="kpi-unit">${unitLabel.gasVolBcf()}</div></div>
+              <div class="kpi-card primary"><div class="kpi-label">Recoverable Gas (EUR)</div><div class="kpi-value">${fmt(recDisp, 2)}</div><div class="kpi-unit">${unitLabel.gasVolBcf()} (${fmt(v.gasRfPct, 1)}% RF)</div></div>
+              <div class="kpi-card"><div class="kpi-label">Gas FVF (Bg)</div><div class="kpi-value">${res.bgRcfScf.toFixed(5)}</div><div class="kpi-unit">${unitLabel.bg()}</div></div>
+              <div class="kpi-card"><div class="kpi-label">Expansion Factor (Eg)</div><div class="kpi-value">${fmt(res.expansionFactorScfRcf, 1)}</div><div class="kpi-unit">scf/rcf (sm³/rm³)</div></div>
+            </div>
+            <div class="panel">
+              <div class="panel-header"><h2 class="panel-title">Reservoir Volume Summary</h2><button class="btn btn-sm" id="btn-copy-vol" type="button">Copy summary</button></div>
+              <div class="panel-body">
+                <div class="specs-grid">
+                  <div class="spec-row"><span class="spec-key">Bulk Rock Volume</span><span class="spec-val">${fmt(isSI() ? U.acreFtToM3(res.bulkRockVolumeAcft) / 1e6 : res.bulkRockVolumeAcft, isSI() ? 2 : 0)} ${isSI() ? '10⁶ m³' : 'acre-ft'}</span></div>
+                  <div class="spec-row"><span class="spec-key">Hydrocarbon Pore Volume</span><span class="spec-val">${fmt(isSI() ? U.acreFtToM3(res.hydrocarbonPoreVolumeAcft) / 1e6 : res.hydrocarbonPoreVolumeAcft, isSI() ? 2 : 0)} ${isSI() ? '10⁶ m³' : 'acre-ft'}</span></div>
+                  <div class="spec-row"><span class="spec-key">Gas Saturation (Sg)</span><span class="spec-val">${fmt(res.hydrocarbonSaturation * 100, 1)}%</span></div>
+                  <div class="spec-row"><span class="spec-key">Unit Recovery Density</span><span class="spec-val">${isSI() ? `${fmt(res.mscfPerAcft * 1000 * (U.SCF_TO_SM3 / U.ACRE_FT_TO_M3), 1)} sm³/m³` : `${fmt(res.mscfPerAcft, 1)} Mscf/ac-ft`}</span></div>
+                </div>
+                <div style="margin-top:16px;">
+                  <div class="drive-bar">
+                    <div class="drive-seg" style="width:${Math.min(100, Math.max(0, v.gasRfPct))}%;background:#1b7a54;">${v.gasRfPct >= 14 ? `EUR ${fmt(recDisp, 1)}` : ''}</div>
+                    <div class="drive-seg" style="width:${Math.max(0, 100 - v.gasRfPct)}%;background:#b8c4cc;color:#13202a;">${(100 - v.gasRfPct) >= 14 ? `Residual ${fmt(ogipDisp - recDisp, 1)}` : ''}</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="formula-strip"><div class="formula-eq">OGIP [scf] = 43560 × A [ac] × h [ft] × φ × (1 − Sw) / Bg [rcf/scf]</div><div class="formula-ref">Mirrored by petrocalc/reservoir/volumetrics.py</div></div>
+          `;
+        }
+      } catch (err) {
+        resultsHtml = `<div class="notice error">${escapeHtml(err.message)}</div>`;
       }
-    } catch (err) {
-      resultsHtml = `<div class="notice error">${escapeHtml(err.message)}</div>`;
+
+      inputsHtml = `
+        <div class="form-grid">
+          ${fieldHtml('v-area', 'Productive Area', fmtInput(toDisp.area(v.areaAcres)), unitLabel.area())}
+          ${fieldHtml('v-pay', 'Net Pay Thickness', fmtInput(toDisp.len(v.netPayFt)), unitLabel.len())}
+          ${fieldHtml('v-phi', 'Porosity (φ)', v.porosityPct, '%')}
+          ${fieldHtml('v-sw', 'Water Saturation (Sw)', v.swPct, '%')}
+          ${isOil ? `
+            ${fieldHtml('v-bo', 'Oil FVF (Bo)', v.bo, unitLabel.bo())}
+            ${fieldHtml('v-rf', 'Recovery Factor', v.rfPct, '%')}
+            <div class="divider-label">Sensitivity</div>
+            <div class="field full"><label for="v-sens">Parameter Swing (±%) <span class="field-unit">${v.sensitivityPct}%</span></label><input id="v-sens" type="range" min="5" max="35" step="5" value="${v.sensitivityPct}" /></div>
+          ` : `
+            <div class="field full"><div class="seg-control" style="margin:4px 0 0;">
+              <button class="seg-btn ${v.gasBgMode === 'ptz' ? 'active' : ''}" data-bg-mode="ptz" type="button">From P, T, Z</button>
+              <button class="seg-btn ${v.gasBgMode === 'bg' ? 'active' : ''}" data-bg-mode="bg" type="button">Direct Bg</button>
+            </div></div>
+            ${v.gasBgMode === 'ptz' ? `${fieldHtml('v-p', 'Reservoir Pressure', fmtInput(toDisp.press(v.pressurePsia)), unitLabel.press())}${fieldHtml('v-t', 'Reservoir Temp', fmtInput(toDisp.temp(v.temperatureF)), unitLabel.temp())}${fieldHtml('v-z', 'Z-Factor', v.zFactor, 'dimless')}` : fieldHtml('v-bg', 'Gas FVF (Bg)', v.bgRcfScf, unitLabel.bg())}
+            ${fieldHtml('v-grf', 'Recovery Factor', v.gasRfPct, '%')}
+          `}
+        </div>
+      `;
+    } else {
+      // Monte Carlo mode
+      const mcRows = [
+        { key: 'area', label: 'Area', unit: unitLabel.area(), conv: toDisp.area, step: 'any' },
+        { key: 'netPay', label: 'Net Pay', unit: unitLabel.len(), conv: toDisp.len, step: 'any' },
+        { key: 'porosity', label: 'Porosity (φ)', unit: '%', conv: (x) => x, step: '0.1' },
+        { key: 'sw', label: 'Water Sat (Sw)', unit: '%', conv: (x) => x, step: '0.1' },
+        ...(isOil ? [
+          { key: 'bo', label: 'Oil FVF (Bo)', unit: unitLabel.bo(), conv: (x) => x, step: '0.01' },
+          { key: 'oilRf', label: 'Recovery Factor', unit: '%', conv: (x) => x, step: '0.5' },
+        ] : [
+          { key: 'bg', label: 'Gas FVF (Bg)', unit: unitLabel.bg(), conv: (x) => x, step: '0.0001' },
+          { key: 'gasRf', label: 'Recovery Factor', unit: '%', conv: (x) => x, step: '0.5' },
+        ]),
+      ];
+
+      inputsHtml = `
+        <div class="table-wrap">
+          <table class="mc-table">
+            <thead>
+              <tr><th>Parameter</th><th>Dist.</th><th>Low</th><th>Mode / <span style="text-transform:none;">μ</span></th><th>High</th></tr>
+            </thead>
+            <tbody>
+              ${mcRows.map((row) => {
+                const sp = v.mc[row.key];
+                const isUni = sp.dist === 'uniform';
+                return `
+                  <tr>
+                    <td><span class="mc-param-name">${row.label}</span><span class="mc-param-unit">${row.unit}</span></td>
+                    <td>
+                      <select data-mc-dist="${row.key}" aria-label="${row.label} distribution">
+                        <option value="triangular" ${sp.dist === 'triangular' ? 'selected' : ''}>Triangular</option>
+                        <option value="normal" ${sp.dist === 'normal' ? 'selected' : ''}>Normal</option>
+                        <option value="uniform" ${sp.dist === 'uniform' ? 'selected' : ''}>Uniform</option>
+                      </select>
+                    </td>
+                    <td><input type="number" step="${row.step}" data-mc-val="${row.key}:low" value="${fmtInput(row.conv(sp.low), 5)}" aria-label="${row.label} low" /></td>
+                    <td><input type="number" step="${row.step}" data-mc-val="${row.key}:mode" value="${fmtInput(row.conv(sp.mode), 5)}" ${isUni ? 'disabled title="Not used for Uniform distribution"' : ''} aria-label="${row.label} mode" /></td>
+                    <td><input type="number" step="${row.step}" data-mc-val="${row.key}:high" value="${fmtInput(row.conv(sp.high), 5)}" aria-label="${row.label} high" /></td>
+                  </tr>
+                `;
+              }).join('')}
+            </tbody>
+          </table>
+        </div>
+        <div class="mc-controls-row">
+          <div class="field">
+            <label for="mc-iter">Trials (N)</label>
+            <select id="mc-iter" style="width:100%;padding:7px 8px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--bg-input);font-family:var(--font-mono);font-size:12.5px;">
+              ${[1000, 5000, 10000, 25000].map((n) => `<option value="${n}" ${v.mcIterations === n ? 'selected' : ''}>${n.toLocaleString('en-US')}</option>`).join('')}
+            </select>
+          </div>
+          ${fieldHtml('mc-seed', 'PRNG Seed', v.mcSeed, '', 'step="1"')}
+        </div>
+        <div class="mc-btn-row">
+          <button class="btn btn-sm" id="btn-mc-rand" type="button">Randomize Seed</button>
+          <button class="btn btn-sm" id="btn-mc-sync" type="button">Sync from Det.</button>
+        </div>
+        <p style="font-size:11px;color:var(--text-muted);margin:10px 0 0;line-height:1.4;">
+          Normal distributions are truncated to [Low, High] with σ = (High − Low) / 4. Uses seeded Mulberry32 PRNG matching <code>petrocalc/reservoir/volumetrics.py</code>.
+        </p>
+      `;
+
+      try {
+        const scaleSpec = (sp, factor) => ({ dist: sp.dist, low: sp.low * factor, mode: sp.mode * factor, high: sp.high * factor });
+        const rawMc = isOil
+          ? C.monteCarloOilVolumetrics({
+              areaAcres: v.mc.area,
+              netPayFt: v.mc.netPay,
+              porosity: scaleSpec(v.mc.porosity, 0.01),
+              sw: scaleSpec(v.mc.sw, 0.01),
+              boRbStb: v.mc.bo,
+              recoveryFactor: scaleSpec(v.mc.oilRf, 0.01),
+              iterations: v.mcIterations,
+              seed: v.mcSeed,
+              bins: v.mcBins,
+            })
+          : C.monteCarloGasVolumetrics({
+              areaAcres: v.mc.area,
+              netPayFt: v.mc.netPay,
+              porosity: scaleSpec(v.mc.porosity, 0.01),
+              sw: scaleSpec(v.mc.sw, 0.01),
+              bgRcfScf: v.mc.bg,
+              recoveryFactor: scaleSpec(v.mc.gasRf, 0.01),
+              iterations: v.mcIterations,
+              seed: v.mcSeed,
+              bins: v.mcBins,
+            });
+
+        const convVol = isOil ? toDisp.oilVolMM : toDisp.gasVolBcf;
+        const mapStats = (s) => ({
+          mean: convVol(s.mean), std: convVol(s.std), min: convVol(s.min), max: convVol(s.max),
+          p99: convVol(s.p99), p90: convVol(s.p90), p75: convVol(s.p75), p50: convVol(s.p50),
+          p25: convVol(s.p25), p10: convVol(s.p10), p01: convVol(s.p01),
+          p10P90Ratio: s.p10P90Ratio,
+          histogram: s.histogram.map((b) => ({
+            x0: convVol(b.x0), x1: convVol(b.x1), mid: convVol(b.mid),
+            count: b.count, freqPct: b.freqPct, exceedPct: b.exceedPct,
+          })),
+          exceedanceCurve: s.exceedanceCurve.map((pt) => ({ x: convVol(pt.value), y: pt.exceedPct })),
+        });
+
+        mcResultDisp = {
+          iterations: rawMc.iterations, seed: rawMc.seed,
+          inPlace: mapStats(rawMc.inPlace),
+          recoverable: mapStats(rawMc.recoverable),
+        };
+        const isRec = v.mcTarget === 'recoverable';
+        mcActiveDisp = isRec ? mcResultDisp.recoverable : mcResultDisp.inPlace;
+        const targetLabel = isRec ? (isOil ? 'Recoverable Oil (EUR)' : 'Recoverable Gas (EUR)') : (isOil ? 'STOIIP / OOIP' : 'OGIP / GIIP');
+        const accentColor = isOil ? '#0b5d6b' : '#1b7a54';
+        const dDigits = mcActiveDisp.p50 < 10 ? 2 : 1;
+
+        const excXMin = mcActiveDisp.exceedanceCurve[0].x;
+        const excXMax = Math.max(excXMin + 1e-6, mcActiveDisp.exceedanceCurve[mcActiveDisp.exceedanceCurve.length - 1].x);
+
+        resultsHtml = `
+          <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;">
+            <div class="seg-control" style="margin:0;min-width:260px;">
+              <button class="seg-btn ${isRec ? 'active' : ''}" data-mc-target="recoverable" type="button">Recoverable (EUR)</button>
+              <button class="seg-btn ${!isRec ? 'active' : ''}" data-mc-target="in_place" type="button">${isOil ? 'In-Place (STOIIP)' : 'In-Place (OGIP)'}</button>
+            </div>
+            <div style="display:flex;gap:8px;align-items:center;">
+              <button class="btn btn-sm" id="btn-mc-csv" type="button">Export CSV</button>
+              <button class="btn btn-sm" id="btn-copy-vol" type="button">Copy summary</button>
+            </div>
+          </div>
+          <div class="kpi-grid">
+            <div class="kpi-card oil"><div class="kpi-label">P90 (Low / 1P)</div><div class="kpi-value">${fmt(mcActiveDisp.p90, dDigits)}</div><div class="kpi-unit">${mcUnitStr} · 90% prob. ≥</div></div>
+            <div class="kpi-card primary"><div class="kpi-label">P50 (Median / 2P)</div><div class="kpi-value">${fmt(mcActiveDisp.p50, dDigits)}</div><div class="kpi-unit">${mcUnitStr} · 50% prob. ≥</div></div>
+            <div class="kpi-card gas"><div class="kpi-label">P10 (High / 3P)</div><div class="kpi-value">${fmt(mcActiveDisp.p10, dDigits)}</div><div class="kpi-unit">${mcUnitStr} · 10% prob. ≥</div></div>
+            <div class="kpi-card"><div class="kpi-label">Mean ± Std Dev</div><div class="kpi-value">${fmt(mcActiveDisp.mean, dDigits)}</div><div class="kpi-unit">±${fmt(mcActiveDisp.std, dDigits)} ${mcUnitStr} · ${fmt(mcActiveDisp.p10P90Ratio, 2)}×</div></div>
+          </div>
+          <div class="panel">
+            <div class="panel-header"><h2 class="panel-title">Probability Distribution (PDF) — ${targetLabel}</h2><span style="font-family:var(--font-mono);font-size:11px;color:var(--text-muted);">N = ${mcResultDisp.iterations.toLocaleString('en-US')} · seed ${mcResultDisp.seed}</span></div>
+            <div class="panel-body">
+              <div class="chart-wrap">${renderHistogramChart(mcActiveDisp.histogram, mcActiveDisp, mcUnitStr, `${targetLabel} (${mcUnitStr})`, accentColor)}</div>
+              <div class="chart-legend">
+                <span class="legend-item"><span class="legend-swatch" style="background:#c97d2f;"></span>P90 (Low)</span>
+                <span class="legend-item"><span class="legend-swatch" style="background:#13202a;"></span>P50 (Median)</span>
+                <span class="legend-item"><span class="legend-swatch" style="background:#6b3fa0;"></span>Mean</span>
+                <span class="legend-item"><span class="legend-swatch" style="background:#1b7a54;"></span>P10 (High)</span>
+              </div>
+            </div>
+          </div>
+          <div class="panel">
+            <div class="panel-header"><h2 class="panel-title">Exceedance Probability S-Curve (Reverse CDF)</h2><span style="font-family:var(--font-mono);font-size:11px;color:var(--text-muted);">Hover for P-value readout</span></div>
+            <div class="panel-body">
+              <div class="chart-wrap">${renderLineChart({
+                height: 248,
+                series: [{ name: 'Exceedance Prob. (%)', color: accentColor, width: 2.4, points: mcActiveDisp.exceedanceCurve }],
+                xLabel: `${targetLabel} (${mcUnitStr})`,
+                yLabel: 'Probability of Exceedance (%)',
+                xMin: excXMin,
+                xMax: excXMax,
+                yMin: 0,
+                yMax: 100,
+                xFormat: (x) => fmt(x, x < 10 ? 2 : 1),
+                yFormat: (y) => `${fmt(y, 0)}%`,
+                hLines: [
+                  { y: 90, color: '#c97d2f', label: `P90: ${fmt(mcActiveDisp.p90, dDigits)}` },
+                  { y: 50, color: '#13202a', label: `P50: ${fmt(mcActiveDisp.p50, dDigits)}` },
+                  { y: 10, color: '#1b7a54', label: `P10: ${fmt(mcActiveDisp.p10, dDigits)}` },
+                ],
+              })}</div>
+            </div>
+          </div>
+          <div class="panel">
+            <div class="panel-header"><h2 class="panel-title">SPE-PRMS Percentile Summary (${mcUnitStr})</h2><span style="font-family:var(--font-mono);font-size:11px;color:var(--text-muted);">${targetLabel}</span></div>
+            <div class="panel-body">
+              <div class="mc-pct-grid">
+                <div class="mc-pct-cell"><span class="mc-pct-label">P99 (Min 1%)</span><span class="mc-pct-val">${fmt(mcActiveDisp.p99, dDigits)}</span></div>
+                <div class="mc-pct-cell highlight"><span class="mc-pct-label">P90 (Low)</span><span class="mc-pct-val">${fmt(mcActiveDisp.p90, dDigits)}</span></div>
+                <div class="mc-pct-cell"><span class="mc-pct-label">P75</span><span class="mc-pct-val">${fmt(mcActiveDisp.p75, dDigits)}</span></div>
+                <div class="mc-pct-cell highlight"><span class="mc-pct-label">P50 (Median)</span><span class="mc-pct-val">${fmt(mcActiveDisp.p50, dDigits)}</span></div>
+                <div class="mc-pct-cell"><span class="mc-pct-label">P25</span><span class="mc-pct-val">${fmt(mcActiveDisp.p25, dDigits)}</span></div>
+                <div class="mc-pct-cell highlight"><span class="mc-pct-label">P10 (High)</span><span class="mc-pct-val">${fmt(mcActiveDisp.p10, dDigits)}</span></div>
+                <div class="mc-pct-cell"><span class="mc-pct-label">P01 (Max 1%)</span><span class="mc-pct-val">${fmt(mcActiveDisp.p01, dDigits)}</span></div>
+                <div class="mc-pct-cell"><span class="mc-pct-label">Mean</span><span class="mc-pct-val">${fmt(mcActiveDisp.mean, dDigits)}</span></div>
+                <div class="mc-pct-cell"><span class="mc-pct-label">Std Dev (<span style="text-transform:none;">σ</span>)</span><span class="mc-pct-val">${fmt(mcActiveDisp.std, dDigits)}</span></div>
+                <div class="mc-pct-cell"><span class="mc-pct-label">CV (<span style="text-transform:none;">σ/μ</span>)</span><span class="mc-pct-val">${mcActiveDisp.mean > 0 ? `${fmt((mcActiveDisp.std / mcActiveDisp.mean) * 100, 1)}%` : '—'}</span></div>
+                <div class="mc-pct-cell"><span class="mc-pct-label">Min / Max</span><span class="mc-pct-val">${fmt(mcActiveDisp.min, 1)}–${fmt(mcActiveDisp.max, 1)}</span></div>
+                <div class="mc-pct-cell"><span class="mc-pct-label">P10 / P90</span><span class="mc-pct-val">${fmt(mcActiveDisp.p10P90Ratio, 2)}×</span></div>
+              </div>
+            </div>
+          </div>
+          <div class="formula-strip"><div class="formula-eq">SPE-PRMS Exceedance: P90 = 10th percentile (90% chance actual ≥ P90) · P50 = median · P10 = 90th percentile</div><div class="formula-ref">Bit-exact Mulberry32 PRNG mirrored by petrocalc/reservoir/volumetrics.py</div></div>
+        `;
+      } catch (err) {
+        resultsHtml = `<div class="notice error">${escapeHtml(err.message)}</div>`;
+      }
     }
 
     ws.innerHTML = `
-      <div class="workbench">
+      <div class="workbench ${isMC ? 'mc-wide' : ''}">
         <div class="panel">
-          <div class="panel-header"><h2 class="panel-title">Inputs</h2>${presetSelectHtml('volumetrics')}</div>
+          <div class="panel-header"><h2 class="panel-title">${isMC ? 'Probabilistic Inputs' : 'Inputs'}</h2>${presetSelectHtml('volumetrics')}</div>
           <div class="panel-body">
             <div class="seg-control">
+              <button class="seg-btn ${!isMC ? 'active' : ''}" data-vol-mode="deterministic" type="button">Deterministic</button>
+              <button class="seg-btn ${isMC ? 'active' : ''}" data-vol-mode="monte_carlo" type="button">Monte Carlo</button>
+            </div>
+            <div class="seg-control" style="margin-top:8px;">
               <button class="seg-btn ${isOil ? 'active' : ''}" data-vol-fluid="oil" type="button">Oil (STOIIP)</button>
               <button class="seg-btn ${!isOil ? 'active' : ''}" data-vol-fluid="gas" type="button">Gas (OGIP)</button>
             </div>
-            <div class="form-grid">
-              ${fieldHtml('v-area', 'Productive Area', fmtInput(toDisp.area(v.areaAcres)), unitLabel.area())}
-              ${fieldHtml('v-pay', 'Net Pay Thickness', fmtInput(toDisp.len(v.netPayFt)), unitLabel.len())}
-              ${fieldHtml('v-phi', 'Porosity (φ)', v.porosityPct, '%')}
-              ${fieldHtml('v-sw', 'Water Saturation (Sw)', v.swPct, '%')}
-              ${isOil ? `
-                ${fieldHtml('v-bo', 'Oil FVF (Bo)', v.bo, unitLabel.bo())}
-                ${fieldHtml('v-rf', 'Recovery Factor', v.rfPct, '%')}
-                <div class="divider-label">Sensitivity</div>
-                <div class="field full"><label for="v-sens">Parameter Swing (±%) <span class="field-unit">${v.sensitivityPct}%</span></label><input id="v-sens" type="range" min="5" max="35" step="5" value="${v.sensitivityPct}" /></div>
-              ` : `
-                <div class="field full"><div class="seg-control" style="margin:4px 0 0;">
-                  <button class="seg-btn ${v.gasBgMode === 'ptz' ? 'active' : ''}" data-bg-mode="ptz" type="button">From P, T, Z</button>
-                  <button class="seg-btn ${v.gasBgMode === 'bg' ? 'active' : ''}" data-bg-mode="bg" type="button">Direct Bg</button>
-                </div></div>
-                ${v.gasBgMode === 'ptz' ? `${fieldHtml('v-p', 'Reservoir Pressure', fmtInput(toDisp.press(v.pressurePsia)), unitLabel.press())}${fieldHtml('v-t', 'Reservoir Temp', fmtInput(toDisp.temp(v.temperatureF)), unitLabel.temp())}${fieldHtml('v-z', 'Z-Factor', v.zFactor, 'dimless')}` : fieldHtml('v-bg', 'Gas FVF (Bg)', v.bgRcfScf, unitLabel.bg())}
-                ${fieldHtml('v-grf', 'Recovery Factor', v.gasRfPct, '%')}
-              `}
-            </div>
+            ${inputsHtml}
           </div>
         </div>
         <div class="results-stack">${resultsHtml}</div>
       </div>
     `;
-    bindPreset();
+
+    // Custom preset binding so presets also sync MC ranges while in Monte Carlo mode
+    const sel = document.getElementById('preset-select');
+    if (sel) {
+      sel.addEventListener('change', () => {
+        if (sel.value === '') return;
+        const preset = (PRESETS.volumetrics || [])[Number(sel.value)];
+        if (preset) {
+          preset.apply();
+          if (v.mode === 'monte_carlo') syncVolMcFromDet();
+          showToast(`Loaded: ${preset.label}`);
+          render();
+        }
+      });
+    }
+
+    ws.querySelectorAll('[data-vol-mode]').forEach((b) => b.onclick = () => { v.mode = b.dataset.volMode; render(); });
     ws.querySelectorAll('[data-vol-fluid]').forEach((b) => b.onclick = () => { v.fluid = b.dataset.volFluid; render(); });
-    ws.querySelectorAll('[data-bg-mode]').forEach((b) => b.onclick = () => { v.gasBgMode = b.dataset.bgMode; render(); });
-    bindNum('v-area', (x) => { v.areaAcres = fromDisp.area(x); });
-    bindNum('v-pay', (x) => { v.netPayFt = fromDisp.len(x); });
-    bindNum('v-phi', (x) => { v.porosityPct = x; });
-    bindNum('v-sw', (x) => { v.swPct = x; });
-    bindNum('v-bo', (x) => { v.bo = x; });
-    bindNum('v-rf', (x) => { v.rfPct = x; });
-    bindNum('v-sens', (x) => { v.sensitivityPct = x; });
-    bindNum('v-p', (x) => { v.pressurePsia = fromDisp.press(x); });
-    bindNum('v-t', (x) => { v.temperatureF = fromDisp.temp(x); });
-    bindNum('v-z', (x) => { v.zFactor = x; });
-    bindNum('v-bg', (x) => { v.bgRcfScf = x; });
-    bindNum('v-grf', (x) => { v.gasRfPct = x; });
-    document.getElementById('btn-copy-vol')?.addEventListener('click', () => copySummary([`Oil & Gas Technical Calculator — Volumetrics (${isOil ? 'Oil' : 'Gas'})`]));
+
+    if (!isMC) {
+      ws.querySelectorAll('[data-bg-mode]').forEach((b) => b.onclick = () => { v.gasBgMode = b.dataset.bgMode; render(); });
+      bindNum('v-area', (x) => { v.areaAcres = fromDisp.area(x); });
+      bindNum('v-pay', (x) => { v.netPayFt = fromDisp.len(x); });
+      bindNum('v-phi', (x) => { v.porosityPct = x; });
+      bindNum('v-sw', (x) => { v.swPct = x; });
+      bindNum('v-bo', (x) => { v.bo = x; });
+      bindNum('v-rf', (x) => { v.rfPct = x; });
+      bindNum('v-sens', (x) => { v.sensitivityPct = x; });
+      bindNum('v-p', (x) => { v.pressurePsia = fromDisp.press(x); });
+      bindNum('v-t', (x) => { v.temperatureF = fromDisp.temp(x); });
+      bindNum('v-z', (x) => { v.zFactor = x; });
+      bindNum('v-bg', (x) => { v.bgRcfScf = x; });
+      bindNum('v-grf', (x) => { v.gasRfPct = x; });
+      document.getElementById('btn-copy-vol')?.addEventListener('click', () => copySummary([`Oil & Gas Technical Calculator — Volumetrics (${isOil ? 'Oil' : 'Gas'})`]));
+    } else {
+      ws.querySelectorAll('[data-mc-target]').forEach((b) => b.onclick = () => { v.mcTarget = b.dataset.mcTarget; render(); });
+      ws.querySelectorAll('[data-mc-dist]').forEach((s) => s.addEventListener('change', () => {
+        v.mc[s.dataset.mcDist].dist = s.value;
+        render();
+      }));
+      ws.querySelectorAll('[data-mc-val]').forEach((inp) => inp.addEventListener('change', () => {
+        const [key, field] = inp.dataset.mcVal.split(':');
+        const num = Number(inp.value);
+        if (!Number.isFinite(num)) return;
+        const val = key === 'area' ? fromDisp.area(num) : key === 'netPay' ? fromDisp.len(num) : num;
+        v.mc[key][field] = val;
+        render();
+      }));
+      document.getElementById('mc-iter')?.addEventListener('change', (e) => {
+        v.mcIterations = Number(e.target.value) || 5000;
+        render();
+      });
+      bindNum('mc-seed', (x) => { v.mcSeed = Math.max(0, Math.round(x)); });
+      document.getElementById('btn-mc-rand')?.addEventListener('click', () => {
+        v.mcSeed = Math.floor(Math.random() * 1e6);
+        render();
+      });
+      document.getElementById('btn-mc-sync')?.addEventListener('click', () => {
+        syncVolMcFromDet();
+        showToast('Synced ranges from deterministic inputs');
+        render();
+      });
+      document.getElementById('btn-mc-csv')?.addEventListener('click', () => {
+        if (!mcResultDisp || !mcActiveDisp) return;
+        const metricLabel = v.mcTarget === 'recoverable' ? 'Recoverable' : 'In-Place';
+        const rows = [
+          ['Oil & Gas Technical Calculator — Monte Carlo Volumetrics', isOil ? 'Oil' : 'Gas', `N=${mcResultDisp.iterations}`, `seed=${mcResultDisp.seed}`],
+          [],
+          ['Metric', `P99 (${mcUnitStr})`, `P90 (${mcUnitStr})`, `P75 (${mcUnitStr})`, `P50 (${mcUnitStr})`, `P25 (${mcUnitStr})`, `P10 (${mcUnitStr})`, `P01 (${mcUnitStr})`, `Mean (${mcUnitStr})`, `StdDev (${mcUnitStr})`, 'P10/P90'],
+          ['In-Place', mcResultDisp.inPlace.p99.toFixed(4), mcResultDisp.inPlace.p90.toFixed(4), mcResultDisp.inPlace.p75.toFixed(4), mcResultDisp.inPlace.p50.toFixed(4), mcResultDisp.inPlace.p25.toFixed(4), mcResultDisp.inPlace.p10.toFixed(4), mcResultDisp.inPlace.p01.toFixed(4), mcResultDisp.inPlace.mean.toFixed(4), mcResultDisp.inPlace.std.toFixed(4), mcResultDisp.inPlace.p10P90Ratio.toFixed(4)],
+          ['Recoverable', mcResultDisp.recoverable.p99.toFixed(4), mcResultDisp.recoverable.p90.toFixed(4), mcResultDisp.recoverable.p75.toFixed(4), mcResultDisp.recoverable.p50.toFixed(4), mcResultDisp.recoverable.p25.toFixed(4), mcResultDisp.recoverable.p10.toFixed(4), mcResultDisp.recoverable.p01.toFixed(4), mcResultDisp.recoverable.mean.toFixed(4), mcResultDisp.recoverable.std.toFixed(4), mcResultDisp.recoverable.p10P90Ratio.toFixed(4)],
+          [],
+          [`Histogram (${metricLabel})`, `BinLow (${mcUnitStr})`, `BinHigh (${mcUnitStr})`, 'Count', 'FrequencyPct', 'ExceedancePct'],
+          ...mcActiveDisp.histogram.map((b, idx) => [idx + 1, b.x0.toFixed(4), b.x1.toFixed(4), b.count, b.freqPct.toFixed(3), b.exceedPct.toFixed(2)]),
+        ];
+        downloadCsv(`monte_carlo_${isOil ? 'oil' : 'gas'}_${v.mcTarget}_seed${mcResultDisp.seed}.csv`, rows);
+      });
+      document.getElementById('btn-copy-vol')?.addEventListener('click', () => {
+        if (!mcActiveDisp) return;
+        const t = v.mcTarget === 'recoverable' ? 'EUR' : (isOil ? 'STOIIP' : 'OGIP');
+        copySummary([
+          `Oil & Gas Technical Calculator — Monte Carlo Volumetrics (${isOil ? 'Oil' : 'Gas'} ${t})`,
+          `Trials: ${mcResultDisp.iterations} | Seed: ${mcResultDisp.seed}`,
+          `P90: ${fmt(mcActiveDisp.p90, 2)} ${mcUnitStr} | P50: ${fmt(mcActiveDisp.p50, 2)} ${mcUnitStr} | P10: ${fmt(mcActiveDisp.p10, 2)} ${mcUnitStr}`,
+          `Mean: ${fmt(mcActiveDisp.mean, 2)} ± ${fmt(mcActiveDisp.std, 2)} ${mcUnitStr} | P10/P90: ${fmt(mcActiveDisp.p10P90Ratio, 2)}×`,
+        ]);
+      });
+    }
   }
 
   /* ── Tool 2: 6-Fluid PVT Analysis ──────────────────────────────── */
