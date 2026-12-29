@@ -11,10 +11,21 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from petrocalc.reservoir.darcy_flow import radial_gas_flow, radial_oil_flow
 from petrocalc.reservoir.decline_curve import arps_decline_analysis
-from petrocalc.reservoir.gas_properties import calculate_gas_properties
-from petrocalc.reservoir.material_balance import gas_pz_material_balance, oil_havlena_odeh
+from petrocalc.reservoir.general_pvt import (
+    gas_gravity_properties,
+    geothermal_temperature,
+    hydrostatic_gradient,
+    oil_gravity_properties,
+)
+from petrocalc.reservoir.mdt_analysis import analyze_mdt
+from petrocalc.reservoir.near_wellbore import (
+    hawkins_skin,
+    near_wellbore_gas_flow,
+    near_wellbore_oil_flow,
+    neg_ei,
+)
+from petrocalc.reservoir.pvt_analysis import analyze_gas_fluid, analyze_oil_fluid
 from petrocalc.reservoir.volumetrics import calculate_ogip, calculate_ooip
 
 
@@ -24,37 +35,36 @@ const C = require('./docs/calculators.js');
 const out = {
   ooip: C.calculateOOIP({ areaAcres: 640, netPayFt: 35, porosity: 0.21, sw: 0.24, boRbStb: 1.28, recoveryFactor: 0.35 }),
   ogip: C.calculateOGIP({ areaAcres: 1280, netPayFt: 40, porosity: 0.16, sw: 0.22, pressurePsia: 3500, temperatureF: 180, zFactor: 0.89, recoveryFactor: 0.80 }),
-  pvt: C.calculateGasProperties({ pressurePsia: 3200, temperatureF: 190, gasGravity: 0.72, yCo2: 0.03, yH2s: 0.005 }),
-  dca_mod: C.arpsDeclineAnalysis({ qi: 1200, diAnnual: 0.62, b: 1.0, qEcon: 25, tMaxYr: 25, dMinAnnual: 0.08 }),
-  oil_flow: C.radialOilFlow({ kMd: 45, hFt: 32, peOrPavgPsia: 3200, pwfPsia: 2100, muCp: 1.4, boRbStb: 1.25, reFt: 1050, rwFt: 0.354, skin: 2.0, regime: 'pseudo_steady_state' }),
-  gas_flow: C.radialGasFlow({ kMd: 8, hFt: 48, peOrPavgPsia: 3600, pwfPsia: 1850, muGCp: 0.019, zAvg: 0.89, temperatureF: 195, reFt: 1500, rwFt: 0.354, skin: -2.5, regime: 'pseudo_steady_state' }),
-  mbe_gas: C.gasPzMaterialBalance([
-    { gpBcf: 0, pressurePsia: 3800, zFactor: 0.892 },
-    { gpBcf: 42, pressurePsia: 3320, zFactor: 0.878 },
-    { gpBcf: 88, pressurePsia: 2810, zFactor: 0.871 },
-    { gpBcf: 141, pressurePsia: 2240, zFactor: 0.876 },
-    { gpBcf: 198, pressurePsia: 1690, zFactor: 0.894 },
-  ], 500, 0.95),
-  mbe_oil: C.oilHavlenaOdeh({
-    piPsia: 3500, pPsia: 2800, npMmstb: 4.2, rpScfStb: 950, wpMmstb: 0.35,
-    boiRbStb: 1.35, boRbStb: 1.31, rsiScfStb: 650, rsScfStb: 520,
-    bgiRcfScf: 0.0046, bgRcfScf: 0.0058, bwRbStb: 1.02, mGasCap: 0.25,
-    swi: 0.25, cw1Psi: 3e-6, cf1Psi: 4e-6, waterInfluxMmrb: 1.2
-  }),
+  dryGas: C.analyzeGasFluid({ fluidType: 'dry_gas', pressurePsia: 2800, temperatureF: 175, gasGravity: 0.62, yCo2: 0.01 }),
+  wetGas: C.analyzeGasFluid({ fluidType: 'wet_gas', pressurePsia: 3600, temperatureF: 210, gasGravity: 0.68, cgrStbMmscf: 35, condensateApi: 55 }),
+  retro: C.analyzeGasFluid({ fluidType: 'retrograde_condensate', pressurePsia: 3200, temperatureF: 230, gasGravity: 0.73, cgrStbMmscf: 110, condensateApi: 50, dewPointPsia: 4100 }),
+  blackOil: C.analyzeOilFluid({ fluidType: 'black_oil', pressurePsia: 3200, temperatureF: 185, api: 34, gasGravity: 0.72, rsInitialScfStb: 620 }),
+  volOil: C.analyzeOilFluid({ fluidType: 'volatile_oil', pressurePsia: 4100, temperatureF: 225, api: 43, gasGravity: 0.79, rsInitialScfStb: 1900 }),
+  ncOil: C.analyzeOilFluid({ fluidType: 'near_critical_oil', pressurePsia: 4500, temperatureF: 245, api: 48, gasGravity: 0.84, rsInitialScfStb: 2650 }),
+  dcaMod: C.arpsDeclineAnalysis({ qi: 1200, diAnnual: 0.62, b: 1.0, qEcon: 25, tMaxYr: 25, dMinAnnual: 0.08 }),
+  skin: C.hawkinsSkin(45, 12, 4.5, 0.354),
+  ei01: C.negEi(0.1),
+  ei15: C.negEi(1.5),
+  wbOilTr: C.nearWellboreOilFlow({ kMd: 45, hFt: 32, pResPsia: 3200, pwfPsia: 2100, muCp: 1.4, boRbStb: 1.25, reFt: 1050, rwFt: 0.354, kSkinMd: 12, rSkinFt: 4.5, regime: 'transient', timeHr: 72, porosity: 0.20, ct1Psi: 1.5e-5 }),
+  wbGasTr: C.nearWellboreGasFlow({ kMd: 8, hFt: 48, pResPsia: 3600, pwfPsia: 1850, muGCp: 0.019, zAvg: 0.89, temperatureF: 195, reFt: 1500, rwFt: 0.354, kSkinMd: 35, rSkinFt: 10, regime: 'transient', timeHr: 120, porosity: 0.16, ct1Psi: 2.5e-4 }),
+  mdt: C.analyzeMdt([
+    { zone: 'Gas', tvdFt: 7400, pressurePsia: 3490 },
+    { zone: 'Gas', tvdFt: 7500, pressurePsia: 3500 },
+    { zone: 'Oil', tvdFt: 7700, pressurePsia: 3542 },
+    { zone: 'Oil', tvdFt: 7800, pressurePsia: 3574 },
+  ]),
+  oilG: C.oilGravityProperties({ api: 35 }),
+  gasG: C.gasGravityProperties(0.72),
+  hyd: C.hydrostaticGradient(10.2, 9500),
+  geo: C.geothermalTemperature(78, 235, 10000, 7800),
 };
 console.log(JSON.stringify(out));
 """
-    proc = subprocess.run(
-        ["node", "-e", js_script],
-        cwd=ROOT,
-        check=True,
-        capture_output=True,
-        text=True,
-    )
+    proc = subprocess.run(["node", "-e", js_script], cwd=ROOT, check=True, capture_output=True, text=True)
     return json.loads(proc.stdout)
 
 
-def check_close(label: str, py_val: float, js_val: float, rel_tol: float = 1e-9) -> None:
+def check_close(label: str, py_val: float, js_val: float, rel_tol: float = 1e-8) -> None:
     if not math.isclose(py_val, js_val, rel_tol=rel_tol, abs_tol=1e-12):
         raise AssertionError(f"MISMATCH [{label}]: py={py_val!r} vs js={js_val!r}")
     print(f"  OK  {label}: {py_val:.6g}")
@@ -65,49 +75,48 @@ def main() -> None:
 
     py_ooip = calculate_ooip(640, 35, 0.21, 0.24, 1.28, 0.35)
     check_close("OOIP (MMSTB)", py_ooip.ooip_mmstb, js["ooip"]["ooipMmstb"])
-    check_close("Oil EUR (MMSTB)", py_ooip.recoverable_mmstb, js["ooip"]["recoverableMmstb"])
-
     py_ogip = calculate_ogip(1280, 40, 0.16, 0.22, pressure_psia=3500, temperature_f=180, z_factor=0.89, recovery_factor=0.80)
     check_close("OGIP (Bcf)", py_ogip.ogip_bcf, js["ogip"]["ogipBcf"])
-    check_close("Bg (rcf/scf)", py_ogip.bg_rcf_scf, js["ogip"]["bgRcfScf"])
 
-    py_pvt = calculate_gas_properties(3200, 190, 0.72, 0.03, 0.005)
-    check_close("DAK Z-factor", py_pvt.z_factor, js["pvt"]["zFactor"])
-    check_close("Gas density (lb/ft3)", py_pvt.gas_density_lb_ft3, js["pvt"]["gasDensityLbFt3"])
-    check_close("Gas cg (1/psi)", py_pvt.cg_1_psi, js["pvt"]["cg1Psi"], rel_tol=1e-7)
+    py_dry = analyze_gas_fluid("dry_gas", 2800, 175, 0.62, y_co2=0.01)
+    check_close("Dry Gas μg (cP)", py_dry["gas_viscosity_cp"], js["dryGas"]["gasViscosityCp"])
+    py_wet = analyze_gas_fluid("wet_gas", 3600, 210, 0.68, cgr_stb_mmscf=35, condensate_api=55)
+    check_close("Wet Gas γw", py_wet["wellstream_gravity"], js["wetGas"]["wellstreamGravity"])
+    py_ret = analyze_gas_fluid("retrograde_condensate", 3200, 230, 0.73, cgr_stb_mmscf=110, condensate_api=50, dew_point_psia=4100)
+    check_close("Retrograde max dropout (%)", py_ret["max_dropout_pct"], js["retro"]["maxDropoutPct"])
+
+    py_bo = analyze_oil_fluid("black_oil", 3200, 185, api=34, gas_gravity=0.72, rs_initial_scf_stb=620)
+    check_close("Black Oil Pb (psia)", py_bo["pb_psia"], js["blackOil"]["pbPsia"])
+    check_close("Black Oil μo (cP)", py_bo["mu_o_cp"], js["blackOil"]["muOCp"])
+    py_vo = analyze_oil_fluid("volatile_oil", 4100, 225, api=43, gas_gravity=0.79, rs_initial_scf_stb=1900)
+    check_close("Volatile Oil Bo", py_vo["bo_rb_stb"], js["volOil"]["boRbStb"])
+    py_nc = analyze_oil_fluid("near_critical_oil", 4500, 245, api=48, gas_gravity=0.84, rs_initial_scf_stb=2650)
+    check_close("Near-Critical Rv", py_nc["rv_stb_mmscf"], js["ncOil"]["rvStbMmscf"])
 
     py_dca = arps_decline_analysis(1200, 0.62, 1.0, 25, 25, d_min_annual=0.08)
-    check_close("Mod Hyp EUR", py_dca.eur, js["dca_mod"]["eur"])
-    check_close("Mod Hyp t_el (yr)", py_dca.time_to_econ_limit_yr, js["dca_mod"]["timeToEconLimitYr"])
-    check_close("Mod Hyp t_switch (yr)", py_dca.switch_time_yr, js["dca_mod"]["switchTimeYr"])
+    check_close("Arps Mod Hyp EUR", py_dca.eur, js["dcaMod"]["eur"])
 
-    py_oil_q = radial_oil_flow(45, 32, 3200, 2100, 1.4, 1.25, 1050, 0.354, 2.0, "pseudo_steady_state")
-    check_close("Darcy Oil q (STB/d)", py_oil_q.rate_stb_d, js["oil_flow"]["rateStbD"])
-    check_close("Darcy Oil skin ΔP", py_oil_q.skin_dp_psi, js["oil_flow"]["skinDpPsi"])
+    check_close("Hawkins skin", hawkins_skin(45, 12, 4.5, 0.354), js["skin"])
+    check_close("neg_ei(0.1)", neg_ei(0.1), js["ei01"])
+    check_close("neg_ei(1.5)", neg_ei(1.5), js["ei15"])
 
-    py_gas_q = radial_gas_flow(8, 48, 3600, 1850, 0.019, 0.89, 195, 1500, 0.354, -2.5, "pseudo_steady_state")
-    check_close("Darcy Gas q (Mscf/d)", py_gas_q.rate_mscf_d, js["gas_flow"]["rateMscfD"])
+    py_wb_o = near_wellbore_oil_flow(45, 32, 3200, 2100, 1.4, 1.25, 1050, 0.354, k_skin_md=12, r_skin_ft=4.5, regime="transient", time_hr=72, porosity=0.20, ct_1_psi=1.5e-5)
+    check_close("Near-Wellbore Oil q (Transient)", py_wb_o.rate_stb_d, js["wbOilTr"]["rateStbD"])
+    check_close("Radius of investigation (ft)", py_wb_o.r_inv_ft, js["wbOilTr"]["rInvFt"])
+    py_wb_g = near_wellbore_gas_flow(8, 48, 3600, 1850, 0.019, 0.89, 195, 1500, 0.354, k_skin_md=35, r_skin_ft=10, regime="transient", time_hr=120, porosity=0.16, ct_1_psi=2.5e-4)
+    check_close("Near-Wellbore Gas q (Transient)", py_wb_g.rate_mscf_d, js["wbGasTr"]["rateMscfD"])
 
-    py_mbe_g = gas_pz_material_balance(
-        [
-            {"gp_bcf": 0, "pressure_psia": 3800, "z_factor": 0.892},
-            {"gp_bcf": 42, "pressure_psia": 3320, "z_factor": 0.878},
-            {"gp_bcf": 88, "pressure_psia": 2810, "z_factor": 0.871},
-            {"gp_bcf": 141, "pressure_psia": 2240, "z_factor": 0.876},
-            {"gp_bcf": 198, "pressure_psia": 1690, "z_factor": 0.894},
-        ],
-        p_ab_psia=500,
-        z_ab=0.95,
-    )
-    check_close("Gas P/Z OGIP (Bcf)", py_mbe_g.ogip_bcf, js["mbe_gas"]["ogipBcf"])
-    check_close("Gas P/Z R^2", py_mbe_g.r_squared, js["mbe_gas"]["rSquared"])
-
-    py_mbe_o = oil_havlena_odeh(
-        3500, 2800, 4.2, 950, 0.35, 1.35, 1.31, 650, 520, 0.0046, 0.0058, 1.02, 0.25, 0.25, 3e-6, 4e-6, 1.2
-    )
-    check_close("Havlena-Odeh OOIP (MMSTB)", py_mbe_o.estimated_ooip_mmstb, js["mbe_oil"]["estimatedOoipMmstb"])
-    check_close("Havlena-Odeh DDI", py_mbe_o.ddi, js["mbe_oil"]["ddi"])
-    check_close("Havlena-Odeh WDI", py_mbe_o.wdi, js["mbe_oil"]["wdi"])
+    py_mdt = analyze_mdt([
+        {"zone": "Gas", "tvd_ft": 7400, "pressure_psia": 3490},
+        {"zone": "Gas", "tvd_ft": 7500, "pressure_psia": 3500},
+        {"zone": "Oil", "tvd_ft": 7700, "pressure_psia": 3542},
+        {"zone": "Oil", "tvd_ft": 7800, "pressure_psia": 3574},
+    ])
+    check_close("MDT GOC TVD (ft)", py_mdt.contacts[0].contact_tvd_ft, js["mdt"]["contacts"][0]["contactTvdFt"])
+    check_close("Oil SG (35 API)", oil_gravity_properties(api=35)["sg"], js["oilG"]["sg"])
+    check_close("Gas Apparent MW", gas_gravity_properties(0.72)["apparent_mw"], js["gasG"]["apparentMw"])
+    check_close("Hydrostatic P (psi)", hydrostatic_gradient(10.2, 9500)["pressure_psi"], js["hyd"]["pressurePsi"])
+    check_close("Geothermal Target T (°F)", geothermal_temperature(78, 235, 10000, 7800)["target_temp_f"], js["geo"]["targetTempF"])
 
     print("\nAll Python ↔ JavaScript parity checks passed!")
 

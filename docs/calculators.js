@@ -11,6 +11,9 @@
   const VOLUMETRIC_OIL_FACTOR = 7758.0;
   const OIL_DARCY_CONST = 0.00708;
   const GAS_DARCY_DIVISOR = 1422.0;
+  const DIFFUSIVITY_CONST = 948.0;
+  const EULER_GAMMA = 0.5772156649015329;
+  const PSI_FT_PER_GCC = 0.4335275;
 
   const DAK = {
     A1: 0.3265,
@@ -137,7 +140,17 @@
     };
   }
 
-  /* ── 2. Gas PVT & DAK Z-Factor ──────────────────────────────────── */
+  /* ── 2. Core Gas EOS & 6-Fluid PVT Analysis ─────────────────────── */
+  function apiToSg(api) {
+    if (!Number.isFinite(api) || api <= -10 || api > 120) throw new Error(`API gravity out of range (-10 to 120): ${api}`);
+    return 141.5 / (api + 131.5);
+  }
+
+  function sgToApi(sg) {
+    if (!Number.isFinite(sg) || sg <= 0.4 || sg > 1.5) throw new Error(`Oil SG out of range (0.4 to 1.5): ${sg}`);
+    return 141.5 / sg - 131.5;
+  }
+
   function suttonPseudocritical(gasGravity) {
     if (!Number.isFinite(gasGravity) || gasGravity < 0.5 || gasGravity > 2.0) {
       throw new Error(`Gas gravity must be between 0.5 and 2.0 (got ${gasGravity})`);
@@ -162,11 +175,7 @@
   }
 
   function papayZFactor(pPr, tPr) {
-    return (
-      1.0 -
-      (3.52 * pPr) / (10.0 ** (0.9813 * tPr)) +
-      (0.274 * (pPr ** 2)) / (10.0 ** (0.8157 * tPr))
-    );
+    return 1.0 - (3.52 * pPr) / (10.0 ** (0.9813 * tPr)) + (0.274 * (pPr ** 2)) / (10.0 ** (0.8157 * tPr));
   }
 
   function dakResidualAndDeriv(rhoR, pPr, tPr) {
@@ -176,7 +185,6 @@
     const c4 = (DAK.A10 / (tPr ** 3)) * (rhoR ** 2);
     const expTerm = Math.exp(-DAK.A11 * (rhoR ** 2));
     const polyExp = 1.0 + DAK.A11 * (rhoR ** 2);
-
     const zEos = 1.0 + c1 * rhoR + c2 * (rhoR ** 2) - c3 * (rhoR ** 5) + c4 * polyExp * expTerm;
     const g = rhoR * zEos - (0.27 * pPr) / tPr;
     const dc4 = (DAK.A10 / (tPr ** 3)) * 2.0 * rhoR * expTerm * (1.0 + DAK.A11 * (rhoR ** 2) - (DAK.A11 ** 2) * (rhoR ** 4));
@@ -189,21 +197,14 @@
     if (tPr <= 0.5) throw new Error(`Tpr must be > 0.5 (got ${tPr})`);
     let zInit = Math.max(0.2, Math.min(papayZFactor(pPr, tPr), 3.0));
     let rhoR = Math.max(1e-6, (0.27 * pPr) / (zInit * tPr));
-
     for (let i = 0; i < maxIter; i++) {
       const { g, dg } = dakResidualAndDeriv(rhoR, pPr, tPr);
       if (Math.abs(g) < tol) break;
-      if (Math.abs(dg) < 1e-12) {
-        rhoR *= 0.8;
-        continue;
-      }
+      if (Math.abs(dg) < 1e-12) { rhoR *= 0.8; continue; }
       let nextRho = rhoR - g / dg;
       if (nextRho <= 1e-8) nextRho = 0.5 * rhoR;
       else if (nextRho > 3.5) nextRho = 0.5 * (rhoR + 3.5);
-      if (Math.abs(nextRho - rhoR) < tol) {
-        rhoR = nextRho;
-        break;
-      }
+      if (Math.abs(nextRho - rhoR) < tol) { rhoR = nextRho; break; }
       rhoR = nextRho;
     }
     return (0.27 * pPr) / (rhoR * tPr);
@@ -213,27 +214,21 @@
     validatePositive('Pressure', pressurePsia);
     const tempR = U.fToR(temperatureF);
     validatePositive('Absolute temperature', tempR);
-
     const raw = suttonPseudocritical(gasGravity);
     const { pPc, tPc } = wichertAzizCorrection(raw.pPc, raw.tPc, yCo2, yH2s);
     const pPr = pressurePsia / pPc;
     const tPr = tempR / tPc;
     const zFactor = dakZFactor(pPr, tPr);
     const zPapay = papayZFactor(pPr, tPr);
-    const rhoR = (0.27 * pPr) / (zFactor * tPr);
-
     const bgRcfScf = (U.P_SC_PSIA / U.T_SC_R) * ((zFactor * tempR) / pressurePsia);
     const bgRbMscf = (bgRcfScf * 1000.0) / U.CUFT_PER_BBL;
     const expansionFactorScfRcf = 1.0 / bgRcfScf;
     const mwGas = gasGravity * U.MW_AIR;
     const gasDensityLbFt3 = (pressurePsia * mwGas) / (zFactor * U.R_GAS_FIELD * tempR);
-
     const dp = Math.max(0.01, pressurePsia * 1e-4);
     const pPlus = pressurePsia + dp;
     const pMinus = Math.max(1e-3, pressurePsia - dp);
-    const zPlus = dakZFactor(pPlus / pPc, tPr);
-    const zMinus = dakZFactor(pMinus / pPc, tPr);
-    const dzDp = (zPlus - zMinus) / (pPlus - pMinus);
+    const dzDp = (dakZFactor(pPlus / pPc, tPr) - dakZFactor(pMinus / pPc, tPr)) / (pPlus - pMinus);
     const cg1Psi = 1.0 / pressurePsia - (1.0 / zFactor) * dzDp;
 
     const warnings = [];
@@ -242,32 +237,191 @@
     if (gasGravity < 0.57 || gasGravity > 1.68) warnings.push(`Gas gravity ${gasGravity.toFixed(2)} is outside Sutton range (0.57–1.68).`);
 
     return {
-      zFactor,
-      zPapay,
-      pPcPsia: pPc,
-      tPcR: tPc,
-      pPr,
-      tPr,
-      rhoR,
-      bgRcfScf,
-      bgRbMscf,
-      expansionFactorScfRcf,
-      gasDensityLbFt3,
-      cg1Psi,
+      zFactor, zPapay, pPcPsia: pPc, tPcR: tPc, pPr, tPr,
+      bgRcfScf, bgRbMscf, expansionFactorScfRcf, gasDensityLbFt3, cg1Psi,
       warning: warnings.length ? warnings.join(' ') : null,
     };
   }
 
-  function zFactorIsotherm({ temperatureF, gasGravity = 0.70, yCo2 = 0, yH2s = 0, pMaxPsia = 6000, points = 36 }) {
-    const pMin = 50.0;
-    const step = (pMaxPsia - pMin) / Math.max(1, points - 1);
-    const out = [];
+  function leeGonzalezEakinViscosity(pressurePsia, temperatureF, gasGravity, zFactor) {
+    const tempR = U.fToR(temperatureF);
+    const ma = gasGravity * U.MW_AIR;
+    const rhoLbFt3 = (pressurePsia * ma) / (zFactor * U.R_GAS_FIELD * tempR);
+    const rhoGCc = rhoLbFt3 * 0.016018463374;
+    const k = ((9.379 + 0.01607 * ma) * (tempR ** 1.5)) / (209.2 + 19.26 * ma + tempR);
+    const x = 3.448 + 986.4 / tempR + 0.01009 * ma;
+    const y = 2.447 - 0.2224 * x;
+    return 1e-4 * k * Math.exp(x * (rhoGCc ** y));
+  }
+
+  function recombinedWellstreamGravity(sepGasGravity, condensateApi, cgrStbMmscf) {
+    if (cgrStbMmscf <= 0) {
+      return { gammaW: sepGasGravity, condensateSg: apiToSg(condensateApi), condensateMw: 0, vaporEquivScfStb: 0, gorScfStb: Infinity };
+    }
+    const gammaO = apiToSg(condensateApi);
+    const mwO = 6084.0 / Math.max(10.0, condensateApi - 5.9);
+    const vEq = 133000.0 * (gammaO / mwO);
+    const rGor = 1e6 / cgrStbMmscf;
+    const gammaW = (rGor * sepGasGravity + 4602.0 * gammaO) / (rGor + vEq);
+    return { gammaW, condensateSg: gammaO, condensateMw: mwO, vaporEquivScfStb: vEq, gorScfStb: rGor };
+  }
+
+  function standingBubblePoint(rs, gasGravity, api, tempF) {
+    validatePositive('Solution GOR (Rs)', rs);
+    validatePositive('Gas gravity', gasGravity);
+    validatePositive('Temperature (°F)', tempF);
+    const a = 0.00091 * tempF - 0.0125 * api;
+    return Math.max(14.7, 18.2 * (((rs / gasGravity) ** 0.83) * (10.0 ** a) - 1.4));
+  }
+
+  function standingRs(p, gasGravity, api, tempF) {
+    const exp = 0.0125 * api - 0.00091 * tempF;
+    const inner = (p / 18.2 + 1.4) * (10.0 ** exp);
+    return gasGravity * (Math.max(0, inner) ** (1.0 / 0.83));
+  }
+
+  function standingBo(rs, gasGravity, api, tempF) {
+    const gammaO = apiToSg(api);
+    const f = rs * ((gasGravity / gammaO) ** 0.5) + 1.25 * tempF;
+    return 0.9759 + 0.00012 * (f ** 1.2);
+  }
+
+  function vasquezBeggsCo(p, rsb, gasGravity, api, tempF) {
+    const num = -1433.0 + 5.0 * rsb + 17.2 * tempF - 1180.0 * gasGravity + 12.61 * api;
+    return Math.max(1e-6, num / (1e5 * Math.max(p, 14.7)));
+  }
+
+  function beggsRobinsonViscosity(p, pb, rs, api, tempF) {
+    const zv = 3.0324 - 0.02023 * api;
+    const yv = 10.0 ** zv;
+    const xv = yv * (Math.max(tempF, 40.0) ** -1.163);
+    const muOd = Math.max(0.05, 10.0 ** xv - 1.0);
+    const a = 10.715 * ((rs + 100.0) ** -0.515);
+    const b = 5.44 * ((rs + 150.0) ** -0.338);
+    const muOb = Math.max(0.02, a * (muOd ** b));
+    let muO = muOb;
+    if (p > pb) {
+      const m = 2.6 * (p ** 1.187) * Math.exp(-11.513 - 8.98e-5 * p);
+      muO = muOb * ((p / pb) ** m);
+    }
+    return { muOdCp: muOd, muObCp: muOb, muOCp: muO };
+  }
+
+  function classifyReservoirFluid(gorScfStb, api = null, boRbStb = null) {
+    if (gorScfStb >= 100000) return 'Dry Gas';
+    if (gorScfStb >= 15000) return 'Wet Gas';
+    if (gorScfStb >= 3300) return 'Retrograde Gas Condensate';
+    if ((boRbStb !== null && boRbStb >= 2.0) || (gorScfStb >= 2500 && (api || 0) >= 45.0)) return 'Near-Critical Oil';
+    if (gorScfStb >= 1750 || (boRbStb !== null && boRbStb >= 1.55)) return 'Volatile Oil';
+    return 'Black Oil';
+  }
+
+  function analyzeGasFluid({ fluidType, pressurePsia, temperatureF, gasGravity = 0.70, yCo2 = 0, yH2s = 0, cgrStbMmscf = 0, condensateApi = 52, dewPointPsia = 3800, pMaxPsia = 6500, points = 36 }) {
+    const effCgr = fluidType === 'dry_gas' ? 0 : cgrStbMmscf;
+    const recomb = recombinedWellstreamGravity(gasGravity, condensateApi, effCgr);
+    const gammaEval = fluidType !== 'dry_gas' && effCgr > 0 ? recomb.gammaW : gasGravity;
+    const gammaClamped = Math.max(0.55, Math.min(gammaEval, 1.95));
+
+    const pvt = calculateGasProperties({ pressurePsia, temperatureF, gasGravity: gammaClamped, yCo2, yH2s });
+    const muG = leeGonzalezEakinViscosity(pressurePsia, temperatureF, gammaClamped, pvt.zFactor);
+
+    const pMin = 100.0;
+    const sweepMax = Math.max(pMaxPsia, pressurePsia * 1.15);
+    const step = (sweepMax - pMin) / Math.max(1, points - 1);
+    const curve = [];
     for (let i = 0; i < points; i++) {
       const p = pMin + i * step;
-      const res = calculateGasProperties({ pressurePsia: p, temperatureF, gasGravity, yCo2, yH2s });
-      out.push({ pressurePsia: p, pPr: res.pPr, zFactor: res.zFactor });
+      const pt = calculateGasProperties({ pressurePsia: p, temperatureF, gasGravity: gammaClamped, yCo2, yH2s });
+      const row = { pressurePsia: p, zFactor: pt.zFactor };
+      if (fluidType === 'retrograde_condensate') {
+        if (p >= dewPointPsia || dewPointPsia <= 0) row.liquidDropoutPct = 0;
+        else {
+          const x = p / dewPointPsia;
+          const peak = Math.min(38.0, 0.22 * effCgr);
+          row.liquidDropoutPct = Math.max(0, peak * Math.sin(Math.PI * (x ** 0.85)));
+        }
+      }
+      curve.push(row);
     }
-    return out;
+
+    let phaseState = 'Single-Phase Gas';
+    let dewMarginPsi = null, maxDropoutPct = null;
+    const warnings = [];
+    if (pvt.warning) warnings.push(pvt.warning);
+    if (fluidType === 'retrograde_condensate') {
+      dewMarginPsi = pressurePsia - dewPointPsia;
+      phaseState = dewMarginPsi >= 0 ? 'Single-Phase Gas (above Pdew)' : 'Two-Phase Retrograde Region';
+      maxDropoutPct = Math.max(...curve.map((c) => c.liquidDropoutPct || 0));
+      warnings.push('CVD liquid dropout curve is an indicative correlation scaled by CGR; use laboratory CVD + PR/SRK EOS for reserves booking.');
+    }
+
+    return {
+      fluidType, ...pvt, gasViscosityCp: muG, wellstreamGravity: gammaClamped,
+      cgrStbMmscf: effCgr, gorScfStb: recomb.gorScfStb, vaporEquivScfStb: recomb.vaporEquivScfStb,
+      condensateMw: recomb.condensateMw, dewMarginPsi, phaseState, maxDropoutPct, curve,
+      warning: warnings.length ? warnings.join(' ') : null,
+    };
+  }
+
+  function analyzeOilFluid({ fluidType, pressurePsia, temperatureF, api = 35, gasGravity = 0.72, rsInitialScfStb = 650, pMaxPsia = 6000, points = 36 }) {
+    validatePositive('Pressure', pressurePsia);
+    const pb = standingBubblePoint(rsInitialScfStb, gasGravity, api, temperatureF);
+    const coPb = vasquezBeggsCo(Math.max(pressurePsia, pb), rsInitialScfStb, gasGravity, api, temperatureF);
+    const boPb = standingBo(rsInitialScfStb, gasGravity, api, temperatureF);
+
+    let rs, bo, phaseState;
+    if (pressurePsia >= pb) {
+      rs = rsInitialScfStb;
+      bo = boPb * Math.exp(-coPb * (pressurePsia - pb));
+      phaseState = 'Undersaturated Oil (Single Phase)';
+    } else {
+      rs = Math.min(rsInitialScfStb, standingRs(pressurePsia, gasGravity, api, temperatureF));
+      bo = standingBo(rs, gasGravity, api, temperatureF);
+      phaseState = 'Saturated Oil + Free Gas (Two Phase)';
+    }
+
+    const visc = beggsRobinsonViscosity(pressurePsia, pb, rs, api, temperatureF);
+    const gammaO = apiToSg(api);
+    const densityLbFt3 = (62.4 * gammaO + 0.0136 * rs * gasGravity) / bo;
+    const shrinkageStbRb = 1.0 / bo;
+    const gasPvt = calculateGasProperties({ pressurePsia, temperatureF, gasGravity });
+    let rvStbMmscf = 0;
+    if (fluidType === 'volatile_oil' || fluidType === 'near_critical_oil') {
+      const baseFactor = fluidType === 'near_critical_oil' ? 140.0 : 65.0;
+      rvStbMmscf = baseFactor * ((Math.min(pressurePsia, pb) / Math.max(pb, 100.0)) ** 1.6) * (api / 45.0);
+    }
+
+    const pMin = 100.0;
+    const sweepMax = Math.max(pMaxPsia, pb * 1.35, pressurePsia * 1.1);
+    const step = (sweepMax - pMin) / Math.max(1, points - 1);
+    const curve = [];
+    for (let i = 0; i < points; i++) {
+      const p = pMin + i * step;
+      let rsI, boI;
+      if (p >= pb) {
+        rsI = rsInitialScfStb;
+        boI = boPb * Math.exp(-vasquezBeggsCo(p, rsInitialScfStb, gasGravity, api, temperatureF) * (p - pb));
+      } else {
+        rsI = Math.min(rsInitialScfStb, standingRs(p, gasGravity, api, temperatureF));
+        boI = standingBo(rsI, gasGravity, api, temperatureF);
+      }
+      curve.push({ pressurePsia: p, boRbStb: boI, rsScfStb: rsI });
+    }
+
+    const screened = classifyReservoirFluid(rsInitialScfStb, api, boPb);
+    const warnings = [];
+    if (fluidType === 'near_critical_oil') {
+      warnings.push('Near-critical fluids exhibit extreme shrinkage and sensitivity to pressure/composition; use a tuned Peng-Robinson or SRK compositional EOS.');
+    } else if (fluidType === 'volatile_oil' && boPb > 2.1) {
+      warnings.push('Bo at bubble point exceeds 2.1 rb/STB — fluid may behave as Near-Critical Oil.');
+    }
+
+    return {
+      fluidType, screenedClassification: screened, phaseState, pbPsia: pb,
+      rsScfStb: rs, boRbStb: bo, boPbRbStb: boPb, oilDensityLbFt3: densityLbFt3, oilSg: gammaO,
+      ...visc, co1Psi: coPb, shrinkageStbRb, freeGasZ: gasPvt.zFactor, freeGasBgRcfScf: gasPvt.bgRcfScf,
+      rvStbMmscf, curve, warning: warnings.length ? warnings.join(' ') : null,
+    };
   }
 
   /* ── 3. Arps Decline Curve ──────────────────────────────────────── */
@@ -308,11 +462,7 @@
     }
 
     const regime = b === 0 ? 'Exponential' : useMod ? 'Modified Hyperbolic' : Math.abs(b - 1) < 1e-9 ? 'Harmonic' : 'Hyperbolic';
-    const effDecline = b === 0
-      ? 1 - Math.exp(-diAnnual)
-      : Math.abs(b - 1) < 1e-9
-        ? 1 - 1 / (1 + diAnnual)
-        : 1 - ((1 + b * diAnnual) ** (-1 / b));
+    const effDecline = b === 0 ? 1 - Math.exp(-diAnnual) : Math.abs(b - 1) < 1e-9 ? 1 - 1 / (1 + diAnnual) : 1 - ((1 + b * diAnnual) ** (-1 / b));
 
     function evalAt(t) {
       if (useMod && t >= tSwitch) {
@@ -344,233 +494,296 @@
       ? 'Hyperbolic exponent b > 1 yields infinite ultimate reserves; consider setting a terminal exponential decline (Dmin).'
       : null;
 
-    return {
-      regime,
-      effectiveAnnualDecline: effDecline,
-      switchTimeYr: tSwitch,
-      timeToEconLimitYr: tEl,
-      eur,
-      forecastCumulative: points[points.length - 1].cumulative,
-      points,
-      warning,
-    };
+    return { regime, effectiveAnnualDecline: effDecline, switchTimeYr: tSwitch, timeToEconLimitYr: tEl, eur, forecastCumulative: points[points.length - 1].cumulative, points, warning };
   }
 
-  /* ── 4. Darcy Radial Flow ───────────────────────────────────────── */
-  function geometryDenom(reFt, rwFt, skin, regime) {
-    if (reFt <= rwFt || rwFt <= 0) throw new Error('Require drainage radius re > wellbore radius rw > 0.');
-    let base = Math.log(reFt / rwFt);
-    if (regime === 'pseudo_steady_state') base -= 0.75;
-    else if (regime !== 'steady_state') throw new Error(`Unsupported flow regime: ${regime}`);
-    const denom = base + skin;
-    if (denom <= 0) throw new Error(`Geometric skin denominator (ln(re/rw) + s = ${denom.toFixed(3)}) must be > 0.`);
-    return denom;
+  /* ── 4. Near-Wellbore Flow Model + Hawkins Skin ─────────────────── */
+  function hawkinsSkin(kMd, kSkinMd, rSkinFt, rWFt) {
+    validatePositive('Matrix permeability (k)', kMd);
+    validatePositive('Altered-zone permeability (ks)', kSkinMd);
+    if (!Number.isFinite(rWFt) || rWFt <= 0 || !Number.isFinite(rSkinFt) || rSkinFt < rWFt) {
+      throw new Error('Require altered-zone radius rs >= wellbore radius rw > 0.');
+    }
+    if (rSkinFt === rWFt || Math.abs(kMd - kSkinMd) < 1e-12) return 0;
+    return (kMd / kSkinMd - 1.0) * Math.log(rSkinFt / rWFt);
   }
 
-  function radialOilFlow({ kMd, hFt, peOrPavgPsia, pwfPsia, muCp, boRbStb, reFt = 1000, rwFt = 0.354, skin = 0, regime = 'pseudo_steady_state', profilePoints = 32 }) {
+  function negEi(x) {
+    if (!Number.isFinite(x) || x <= 0) throw new Error(`Ei argument must be > 0 (got ${x})`);
+    if (x < 1e-4) return -EULER_GAMMA - Math.log(x) + x;
+    if (x <= 1.0) {
+      let total = -EULER_GAMMA - Math.log(x);
+      let term = 1.0;
+      for (let n = 1; n < 30; n++) {
+        term *= -x / n;
+        const add = term / n;
+        total -= add;
+        if (Math.abs(add) < 1e-12) break;
+      }
+      return Math.max(0, total);
+    }
+    if (x > 40.0) return 0;
+    const num = x ** 4 + 8.5733287401 * (x ** 3) + 18.0590169730 * (x ** 2) + 8.6347608925 * x + 0.2677737343;
+    const den = x ** 4 + 9.5733223454 * (x ** 3) + 25.6329561486 * (x ** 2) + 21.0996530827 * x + 3.9584969228;
+    return (Math.exp(-x) / x) * (num / den);
+  }
+
+  function radiusOfInvestigationFt(kMd, timeHr, porosity, muCp, ct1Psi) {
+    return Math.sqrt((kMd * timeHr) / (DIFFUSIVITY_CONST * porosity * muCp * ct1Psi));
+  }
+
+  function buildLogRadii(rw, rs, re, nPoints) {
+    const set = new Set([rw, re]);
+    if (rw < rs && rs < re) set.add(rs);
+    const lo = Math.log(rw), hi = Math.log(re);
+    for (let i = 0; i < nPoints; i++) set.add(Math.exp(lo + (hi - lo) * (i / Math.max(1, nPoints - 1))));
+    return [...set].sort((a, b) => a - b);
+  }
+
+  function nearWellboreOilFlow({ kMd, hFt, pResPsia, pwfPsia, muCp, boRbStb, reFt = 1000, rwFt = 0.354, skin = null, kSkinMd = null, rSkinFt = null, regime = 'transient', timeHr = 72, porosity = 0.20, ct1Psi = 1.5e-5, profilePoints = 36 }) {
     validatePositive('Permeability (k)', kMd);
     validatePositive('Net pay (h)', hFt);
     validatePositive('Viscosity (μ)', muCp);
     validatePositive('Oil FVF (Bo)', boRbStb);
-    const dp = peOrPavgPsia - pwfPsia;
+    if (reFt <= rwFt || rwFt <= 0) throw new Error('Require re > rw > 0.');
+    const dp = pResPsia - pwfPsia;
     if (dp <= 0) throw new Error('Reservoir pressure must exceed bottomhole flowing pressure (Pwf).');
 
-    const denom = geometryDenom(reFt, rwFt, skin, regime);
-    const idealDenom = geometryDenom(reFt, rwFt, 0, regime);
+    const useZone = kSkinMd !== null && rSkinFt !== null && kSkinMd > 0 && rSkinFt >= rwFt;
+    const s = useZone ? hawkinsSkin(kMd, kSkinMd, rSkinFt, rwFt) : (skin || 0);
+
+    let idealDenom, rInv = null;
+    if (regime === 'steady_state') idealDenom = Math.log(reFt / rwFt);
+    else if (regime === 'pseudo_steady_state') idealDenom = Math.log(reFt / rwFt) - 0.75;
+    else if (regime === 'transient') {
+      validatePositive('Flowing time', timeHr);
+      validatePositive('Porosity', porosity);
+      validatePositive('Total compressibility (ct)', ct1Psi);
+      const uRw = (DIFFUSIVITY_CONST * porosity * muCp * ct1Psi * (rwFt ** 2)) / (kMd * timeHr);
+      idealDenom = 0.5 * negEi(uRw);
+      rInv = radiusOfInvestigationFt(kMd, timeHr, porosity, muCp, ct1Psi);
+    } else throw new Error(`Unsupported regime: ${regime}`);
+
+    const denom = idealDenom + s;
+    if (denom <= 0) throw new Error(`Total flow denominator (${denom.toFixed(3)}) must be > 0.`);
+
     const q = (OIL_DARCY_CONST * kMd * hFt * dp) / (muCp * boRbStb * denom);
     const qIdeal = (OIL_DARCY_CONST * kMd * hFt * dp) / (muCp * boRbStb * idealDenom);
     const pi = q / dp;
-    const skinDp = (q * muCp * boRbStb * skin) / (OIL_DARCY_CONST * kMd * hFt);
+    const skinDp = (q * muCp * boRbStb * s) / (OIL_DARCY_CONST * kMd * hFt);
     const fe = idealDenom / denom;
-    const rWa = rwFt * Math.exp(-skin);
+    const rWa = rwFt * Math.exp(-s);
 
-    const logMin = Math.log(rwFt);
-    const logMax = Math.log(reFt);
-    const profile = [];
-    for (let i = 0; i < profilePoints; i++) {
-      const r = Math.exp(logMin + (logMax - logMin) * (i / Math.max(1, profilePoints - 1)));
-      let pR = pwfPsia;
-      if (i > 0) {
-        pR = pwfPsia + skinDp + (q * muCp * boRbStb / (OIL_DARCY_CONST * kMd * hFt)) * Math.log(r / rwFt);
-        if (pR > peOrPavgPsia) pR = peOrPavgPsia;
+    const rsEff = useZone && rSkinFt > rwFt ? Math.min(rSkinFt, reFt) : rwFt;
+    const radii = buildLogRadii(rwFt, rsEff, reFt, profilePoints);
+    const coeffDp = (q * muCp * boRbStb) / (OIL_DARCY_CONST * kMd * hFt);
+    const profile = radii.map((r) => {
+      let pR;
+      if (regime === 'transient') {
+        const uR = (DIFFUSIVITY_CONST * porosity * muCp * ct1Psi * (r ** 2)) / (kMd * timeHr);
+        const pBase = pResPsia - coeffDp * (0.5 * negEi(uR));
+        if (useZone && r < rsEff) pR = pBase - coeffDp * (kMd / kSkinMd - 1.0) * Math.log(rsEff / r);
+        else if (!useZone && r === rwFt) pR = pwfPsia;
+        else pR = pBase;
+      } else {
+        if (useZone && r <= rsEff) pR = pwfPsia + coeffDp * (kMd / kSkinMd) * Math.log(r / rwFt);
+        else pR = pwfPsia + skinDp + coeffDp * Math.log(r / rwFt);
+        if (r === rwFt) pR = pwfPsia;
       }
-      profile.push({ radiusFt: r, pressurePsia: pR });
-    }
+      pR = Math.max(0, Math.min(pR, pResPsia));
+      return { radiusFt: r, pressurePsia: pR, inSkinZone: useZone && rSkinFt > rwFt && r <= rsEff };
+    });
 
-    return { regime, rateStbD: q, idealRateStbD: qIdeal, productivityIndex: pi, drawdownPsi: dp, skinDpPsi: skinDp, flowEfficiency: fe, effectiveRwFt: rWa, profile };
+    return { regime, rateStbD: q, idealRateStbD: qIdeal, productivityIndex: pi, drawdownPsi: dp, skin: s, skinDpPsi: skinDp, flowEfficiency: fe, effectiveRwFt: rWa, rInvFt: rInv, profile };
   }
 
-  function radialGasFlow({ kMd, hFt, peOrPavgPsia, pwfPsia, muGCp, zAvg, temperatureF, reFt = 1000, rwFt = 0.354, skin = 0, regime = 'pseudo_steady_state', profilePoints = 32 }) {
+  function nearWellboreGasFlow({ kMd, hFt, pResPsia, pwfPsia, muGCp, zAvg, temperatureF, reFt = 1000, rwFt = 0.354, skin = null, kSkinMd = null, rSkinFt = null, regime = 'transient', timeHr = 72, porosity = 0.16, ct1Psi = 2.5e-4, profilePoints = 36 }) {
     validatePositive('Permeability (k)', kMd);
     validatePositive('Net pay (h)', hFt);
     validatePositive('Gas viscosity (μg)', muGCp);
     validatePositive('Average Z-factor', zAvg);
     const tempR = U.fToR(temperatureF);
-    validatePositive('Absolute temperature', tempR);
-    if (peOrPavgPsia <= pwfPsia || pwfPsia < 0) throw new Error('Require reservoir pressure > Pwf >= 0.');
+    if (reFt <= rwFt || rwFt <= 0 || pResPsia <= pwfPsia || pwfPsia < 0 || tempR <= 0) {
+      throw new Error('Invalid geometry, pressure, or temperature inputs.');
+    }
 
-    const denom = geometryDenom(reFt, rwFt, skin, regime);
-    const idealDenom = geometryDenom(reFt, rwFt, 0, regime);
-    const dp2 = peOrPavgPsia ** 2 - pwfPsia ** 2;
+    const useZone = kSkinMd !== null && rSkinFt !== null && kSkinMd > 0 && rSkinFt >= rwFt;
+    const s = useZone ? hawkinsSkin(kMd, kSkinMd, rSkinFt, rwFt) : (skin || 0);
+
+    let idealDenom, rInv = null;
+    if (regime === 'steady_state') idealDenom = Math.log(reFt / rwFt);
+    else if (regime === 'pseudo_steady_state') idealDenom = Math.log(reFt / rwFt) - 0.75;
+    else if (regime === 'transient') {
+      const uRw = (DIFFUSIVITY_CONST * porosity * muGCp * ct1Psi * (rwFt ** 2)) / (kMd * timeHr);
+      idealDenom = 0.5 * negEi(uRw);
+      rInv = radiusOfInvestigationFt(kMd, timeHr, porosity, muGCp, ct1Psi);
+    } else throw new Error(`Unsupported regime: ${regime}`);
+
+    const denom = idealDenom + s;
+    if (denom <= 0) throw new Error(`Total flow denominator (${denom.toFixed(3)}) must be > 0.`);
+
+    const dp2 = pResPsia ** 2 - pwfPsia ** 2;
     const coeff = (kMd * hFt) / (GAS_DARCY_DIVISOR * muGCp * zAvg * tempR);
     const qMscf = (coeff * dp2) / denom;
     const qIdeal = (coeff * dp2) / idealDenom;
     const fe = idealDenom / denom;
-    const rWa = rwFt * Math.exp(-skin);
+    const rWa = rwFt * Math.exp(-s);
 
-    const skinDp2 = (qMscf * skin) / coeff;
-    const logMin = Math.log(rwFt);
-    const logMax = Math.log(reFt);
-    const profile = [];
-    for (let i = 0; i < profilePoints; i++) {
-      const r = Math.exp(logMin + (logMax - logMin) * (i / Math.max(1, profilePoints - 1)));
-      let pR = pwfPsia;
-      if (i > 0) {
-        const p2R = pwfPsia ** 2 + skinDp2 + (qMscf / coeff) * Math.log(r / rwFt);
-        pR = Math.sqrt(Math.max(0, Math.min(p2R, peOrPavgPsia ** 2)));
+    const rsEff = useZone && rSkinFt > rwFt ? Math.min(rSkinFt, reFt) : rwFt;
+    const radii = buildLogRadii(rwFt, rsEff, reFt, profilePoints);
+    const skinDp2 = (qMscf * s) / coeff;
+    const profile = radii.map((r) => {
+      let p2R;
+      if (regime === 'transient') {
+        const uR = (DIFFUSIVITY_CONST * porosity * muGCp * ct1Psi * (r ** 2)) / (kMd * timeHr);
+        const p2Base = pResPsia ** 2 - (qMscf / coeff) * (0.5 * negEi(uR));
+        if (useZone && r < rsEff) p2R = p2Base - (qMscf / coeff) * (kMd / kSkinMd - 1.0) * Math.log(rsEff / r);
+        else if (!useZone && r === rwFt) p2R = pwfPsia ** 2;
+        else p2R = p2Base;
+      } else {
+        if (useZone && r <= rsEff) p2R = pwfPsia ** 2 + (qMscf / coeff) * (kMd / kSkinMd) * Math.log(r / rwFt);
+        else p2R = pwfPsia ** 2 + skinDp2 + (qMscf / coeff) * Math.log(r / rwFt);
+        if (r === rwFt) p2R = pwfPsia ** 2;
       }
-      profile.push({ radiusFt: r, pressurePsia: pR });
-    }
+      const pR = Math.sqrt(Math.max(0, Math.min(p2R, pResPsia ** 2)));
+      return { radiusFt: r, pressurePsia: pR, inSkinZone: useZone && rSkinFt > rwFt && r <= rsEff };
+    });
 
-    return { regime, rateMscfD: qMscf, rateMmscfD: qMscf / 1000.0, idealRateMscfD: qIdeal, drawdownPsi: peOrPavgPsia - pwfPsia, flowEfficiency: fe, effectiveRwFt: rWa, profile };
+    return { regime, rateMscfD: qMscf, rateMmscfD: qMscf / 1000.0, idealRateMscfD: qIdeal, drawdownPsi: pResPsia - pwfPsia, skin: s, flowEfficiency: fe, effectiveRwFt: rWa, rInvFt: rInv, profile };
   }
 
-  /* ── 5. Material Balance ────────────────────────────────────────── */
-  function gasPzMaterialBalance(history, pAbPsia = null, zAb = null) {
-    if (!Array.isArray(history) || history.length < 2) {
-      throw new Error('At least 2 pressure/production history points are required.');
-    }
-    const xs = [], ys = [];
-    for (const row of history) {
-      const gp = Number(row.gpBcf);
+  /* ── 5. MDT Analysis & General PVT ──────────────────────────────── */
+  function inferFluidFromGradient(gradPsiFt) {
+    if (gradPsiFt < 0.20) return 'Gas';
+    if (gradPsiFt < 0.41) return 'Oil';
+    return 'Water';
+  }
+
+  function contactLabel(a, b) {
+    const pair = [a, b].sort().join('+');
+    if (pair === 'Gas+Oil') return 'GOC';
+    if (pair === 'Oil+Water') return 'OWC';
+    if (pair === 'Gas+Water') return 'GWC';
+    return 'Contact';
+  }
+
+  function analyzeMdt(points) {
+    if (!Array.isArray(points) || points.length < 2) throw new Error('At least 2 MDT stations are required.');
+    const grouped = new Map();
+    for (const row of points) {
+      const tvd = Number(row.tvdFt);
       const p = Number(row.pressurePsia);
-      const z = Number(row.zFactor);
-      if (!Number.isFinite(gp) || gp < 0 || !Number.isFinite(p) || p <= 0 || !Number.isFinite(z) || z <= 0) {
-        throw new Error('All history points require Gp >= 0, P > 0, and Z > 0.');
+      const zone = String(row.zone || 'Zone 1').trim() || 'Zone 1';
+      if (!Number.isFinite(tvd) || tvd <= 0 || !Number.isFinite(p) || p <= 0) continue;
+      if (!grouped.has(zone)) grouped.set(zone, []);
+      grouped.get(zone).push({ tvd, p });
+    }
+
+    const zones = [];
+    for (const [zone, pts] of grouped.entries()) {
+      if (pts.length < 2) continue;
+      const n = pts.length;
+      const xm = pts.reduce((a, b) => a + b.tvd, 0) / n;
+      const ym = pts.reduce((a, b) => a + b.p, 0) / n;
+      let sxx = 0, sxy = 0, sst = 0, ssr = 0;
+      for (const pt of pts) { sxx += (pt.tvd - xm) ** 2; sxy += (pt.tvd - xm) * (pt.p - ym); }
+      if (sxx <= 0) continue;
+      const slope = sxy / sxx;
+      const intercept = ym - slope * xm;
+      for (const pt of pts) { sst += (pt.p - ym) ** 2; ssr += (pt.p - (intercept + slope * pt.tvd)) ** 2; }
+      const rSquared = sst > 0 ? 1 - ssr / sst : 1;
+      zones.push({
+        zone, count: n, meanTvdFt: xm,
+        minTvdFt: Math.min(...pts.map((pt) => pt.tvd)),
+        maxTvdFt: Math.max(...pts.map((pt) => pt.tvd)),
+        gradientPsiFt: slope, interceptPsia: intercept,
+        densityGCc: slope / PSI_FT_PER_GCC, densityLbFt3: slope * 144.0,
+        rSquared, inferredFluid: inferFluidFromGradient(slope),
+      });
+    }
+
+    if (!zones.length) throw new Error('Each zone needs at least 2 distinct TVD stations to compute a gradient.');
+    zones.sort((a, b) => a.meanTvdFt - b.meanTvdFt);
+
+    const contacts = [];
+    for (let i = 0; i < zones.length - 1; i++) {
+      const za = zones[i], zb = zones[i + 1];
+      const dg = za.gradientPsiFt - zb.gradientPsiFt;
+      if (Math.abs(dg) < 1e-4) continue;
+      const tvdC = (zb.interceptPsia - za.interceptPsia) / dg;
+      const pC = za.interceptPsia + za.gradientPsiFt * tvdC;
+      if (tvdC > 0 && pC > 0) {
+        contacts.push({
+          upperZone: za.zone, lowerZone: zb.zone,
+          contactType: contactLabel(za.inferredFluid, zb.inferredFluid),
+          contactTvdFt: tvdC, contactPressurePsia: pC,
+        });
       }
-      xs.push(gp);
-      ys.push(p / z);
     }
+    return { zones, contacts };
+  }
 
-    const n = xs.length;
-    const xMean = xs.reduce((a, b) => a + b, 0) / n;
-    const yMean = ys.reduce((a, b) => a + b, 0) / n;
-    let sXx = 0, sXy = 0;
-    for (let i = 0; i < n; i++) {
-      sXx += (xs[i] - xMean) ** 2;
-      sXy += (xs[i] - xMean) * (ys[i] - yMean);
-    }
-    if (sXx <= 0) throw new Error('History points must have distinct Gp values.');
-    const slope = sXy / sXx;
-    const intercept = yMean - slope * xMean;
-    if (slope >= 0 || intercept <= 0) {
-      throw new Error('P/Z does not show a declining linear trend; check data or aquifer support.');
-    }
+  function oilGravityProperties({ api = null, sg = null }) {
+    let apiVal, sgVal;
+    if (api !== null) { apiVal = api; sgVal = apiToSg(api); }
+    else if (sg !== null) { sgVal = sg; apiVal = sgToApi(sg); }
+    else throw new Error('Provide either API or SG.');
+    const densityLbFt3 = sgVal * 62.42796;
+    const densityKgM3 = U.lbft3ToKgm3(densityLbFt3);
+    const densityPpg = sgVal * 8.3454;
+    let classification = 'Condensate / Ultra-Light';
+    if (apiVal < 10) classification = 'Extra Heavy Oil';
+    else if (apiVal < 22.3) classification = 'Heavy Oil';
+    else if (apiVal < 31.1) classification = 'Medium Oil';
+    else if (apiVal < 45) classification = 'Light Oil';
+    return { api: apiVal, sg: sgVal, densityGCc: sgVal, densityLbFt3, densityKgM3, densityPpg, classification };
+  }
 
-    const ogipBcf = -intercept / slope;
-    let ssTot = 0, ssRes = 0;
-    for (let i = 0; i < n; i++) {
-      ssTot += (ys[i] - yMean) ** 2;
-      ssRes += (ys[i] - (intercept + slope * xs[i])) ** 2;
-    }
-    const rSquared = ssTot > 0 ? 1 - ssRes / ssTot : 1;
-
-    const points = [...history]
-      .map((r) => ({
-        gpBcf: Number(r.gpBcf),
-        pressurePsia: Number(r.pressurePsia),
-        zFactor: Number(r.zFactor),
-        pzPsia: Number(r.pressurePsia) / Number(r.zFactor),
-        fittedPzPsia: intercept + slope * Number(r.gpBcf),
-      }))
-      .sort((a, b) => a.gpBcf - b.gpBcf);
-
-    const latestGp = points[points.length - 1].gpBcf;
-    let abandonmentRf = null, recoverableAtAbBcf = null, remainingGasBcf = null;
-    if (pAbPsia > 0 && zAb > 0) {
-      const pzAb = pAbPsia / zAb;
-      abandonmentRf = Math.max(0, Math.min(1, 1 - pzAb / intercept));
-      recoverableAtAbBcf = ogipBcf * abandonmentRf;
-      remainingGasBcf = Math.max(0, recoverableAtAbBcf - latestGp);
-    }
-
-    let diagnostic;
-    if (rSquared >= 0.99) diagnostic = 'Strong linear P/Z fit — consistent with volumetric depletion.';
-    else if (rSquared >= 0.95) diagnostic = 'Mild deviation from straight line — verify shut-in pressure data or weak water influx.';
-    else diagnostic = 'Noticeable nonlinearity (R² < 0.95) — upward curvature may indicate water drive or abnormal pore compaction.';
-
+  function gasGravityProperties(gasGravity) {
+    if (!Number.isFinite(gasGravity) || gasGravity < 0.5 || gasGravity > 2.5) throw new Error('Gas gravity must be between 0.5 and 2.5.');
+    const apparentMw = gasGravity * U.MW_AIR;
+    const stdDensityLbFt3 = (U.P_SC_PSIA * apparentMw) / (U.R_GAS_FIELD * U.T_SC_R);
     return {
-      ogipBcf,
-      fittedInitialPzPsia: intercept,
-      slopePsiPerBcf: slope,
-      rSquared,
-      abandonmentRf,
-      recoverableAtAbBcf,
-      remainingGasBcf,
-      diagnostic,
-      points,
+      gasGravity, apparentMw, stdDensityLbFt3,
+      stdDensityKgM3: U.lbft3ToKgm3(stdDensityLbFt3),
+      specificVolumeFt3Lb: 1.0 / stdDensityLbFt3,
+      scfPerLbmol: (U.R_GAS_FIELD * U.T_SC_R) / U.P_SC_PSIA,
     };
   }
 
-  function oilHavlenaOdeh({ piPsia, pPsia, npMmstb, rpScfStb, wpMmstb, boiRbStb, boRbStb, rsiScfStb, rsScfStb, bgiRcfScf, bgRcfScf, bwRbStb = 1.02, mGasCap = 0, swi = 0.25, cw1Psi = 3e-6, cf1Psi = 4e-6, waterInfluxMmrb = 0, knownOoipMmstb = null }) {
-    const dp = piPsia - pPsia;
-    if (dp <= 0) throw new Error('Initial pressure (Pi) must exceed current pressure (P).');
-    if (boiRbStb <= 0 || bgiRcfScf <= 0 || bgRcfScf <= 0) throw new Error('Formation volume factors must be > 0.');
-    if (swi < 0 || swi >= 1) throw new Error('Swi must be in [0, 1).');
-    if (mGasCap < 0) throw new Error('Gas cap ratio m must be >= 0.');
-
-    const bgRbScf = bgRcfScf / U.CUFT_PER_BBL;
-    const bgiRbScf = bgiRcfScf / U.CUFT_PER_BBL;
-    const npStb = npMmstb * 1e6;
-    const wpStb = wpMmstb * 1e6;
-    let weRb = waterInfluxMmrb * 1e6;
-
-    const fRb = npStb * (boRbStb + (rpScfStb - rsScfStb) * bgRbScf) + wpStb * bwRbStb;
-    if (fRb <= 0) throw new Error('Total reservoir voidage F must be > 0.');
-
-    const eo = (boRbStb - boiRbStb) + (rsiScfStb - rsScfStb) * bgRbScf;
-    const eg = boiRbStb * (bgRbScf / bgiRbScf - 1.0);
-    const efw = (1.0 + mGasCap) * boiRbStb * ((cw1Psi * swi + cf1Psi) / (1.0 - swi)) * dp;
-    const et = eo + mGasCap * eg + efw;
-    if (et <= 0) throw new Error('Total expansion term Et must be > 0.');
-
-    let nStb;
-    if (knownOoipMmstb && knownOoipMmstb > 0) {
-      nStb = knownOoipMmstb * 1e6;
-      weRb = Math.max(0, fRb - nStb * et);
-    } else {
-      nStb = (fRb - weRb) / et;
-    }
-
+  function hydrostaticGradient(mudWeightPpg, tvdFt) {
+    validatePositive('Mud weight', mudWeightPpg);
+    if (tvdFt < 0) throw new Error('TVD must be >= 0.');
+    const gradPsiFt = 0.052 * mudWeightPpg;
+    const pressurePsi = gradPsiFt * tvdFt;
     return {
-      totalVoidageRb: fRb,
-      eoRbStb: eo,
-      egRbStb: eg,
-      efwRbStb: efw,
-      etRbStb: et,
-      estimatedOoipMmstb: nStb / 1e6,
-      ddi: (nStb * eo) / fRb,
-      sdi: (nStb * mGasCap * eg) / fRb,
-      cdi: (nStb * efw) / fRb,
-      wdi: weRb / fRb,
-      waterInfluxWeRb: weRb,
+      mudWeightPpg, sg: mudWeightPpg / 8.3454,
+      gradientPsiFt: gradPsiFt,
+      gradientBarM: gradPsiFt * (U.PSI_TO_BAR / U.FT_TO_M),
+      pressurePsi, pressureBar: pressurePsi * U.PSI_TO_BAR,
+    };
+  }
+
+  function geothermalTemperature(surfaceTempF, bhtF, totalTvdFt, targetTvdFt) {
+    validatePositive('Total TVD', totalTvdFt);
+    const gradFPerFt = (bhtF - surfaceTempF) / totalTvdFt;
+    const targetTempF = surfaceTempF + gradFPerFt * targetTvdFt;
+    return {
+      gradientFPer100ft: gradFPerFt * 100.0,
+      gradientCPer100m: gradFPerFt * (5.0 / 9.0) / U.FT_TO_M * 100.0,
+      targetTempF, targetTempC: U.fToC(targetTempF),
     };
   }
 
   return {
-    calculateOOIP,
-    ooipSensitivity,
-    calculateOGIP,
-    suttonPseudocritical,
-    wichertAzizCorrection,
-    papayZFactor,
-    dakZFactor,
-    calculateGasProperties,
-    zFactorIsotherm,
+    calculateOOIP, ooipSensitivity, calculateOGIP,
+    apiToSg, sgToApi, suttonPseudocritical, wichertAzizCorrection, papayZFactor, dakZFactor,
+    calculateGasProperties, leeGonzalezEakinViscosity, recombinedWellstreamGravity,
+    standingBubblePoint, standingRs, standingBo, vasquezBeggsCo, beggsRobinsonViscosity,
+    classifyReservoirFluid, analyzeGasFluid, analyzeOilFluid,
     arpsDeclineAnalysis,
-    radialOilFlow,
-    radialGasFlow,
-    gasPzMaterialBalance,
-    oilHavlenaOdeh,
+    hawkinsSkin, negEi, radiusOfInvestigationFt, nearWellboreOilFlow, nearWellboreGasFlow,
+    inferFluidFromGradient, analyzeMdt,
+    oilGravityProperties, gasGravityProperties, hydrostaticGradient, geothermalTemperature,
   };
 });

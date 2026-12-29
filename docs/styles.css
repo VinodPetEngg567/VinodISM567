@@ -728,8 +728,8 @@ button, input, select, textarea {
 /* ── Detail Grid / Compact Specs ──────────────────────────────── */
 .specs-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-  gap: 8px 18px;
+  grid-template-columns: repeat(auto-fit, minmax(235px, 1fr));
+  gap: 8px 22px;
 }
 
 .spec-row {
@@ -798,6 +798,101 @@ button, input, select, textarea {
   opacity: 1;
   transform: translateY(0);
 }
+
+/* ── 6-Fluid Type Selector Grid ───────────────────────────────── */
+.fluid-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  margin-bottom: 14px;
+}
+
+.fluid-btn {
+  border: 1px solid var(--border);
+  background: var(--bg-input);
+  border-radius: var(--radius-sm);
+  padding: 7px 9px;
+  text-align: left;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  transition: border-color var(--transition), background var(--transition), color var(--transition);
+}
+
+.fluid-btn:hover {
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+
+.fluid-btn.active {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.fluid-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+/* ── Excel / CSV Upload Dropzone ──────────────────────────────── */
+.dropzone {
+  border: 1.5px dashed var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--bg-input);
+  padding: 12px 14px;
+  text-align: center;
+  margin-bottom: 12px;
+  cursor: pointer;
+  transition: border-color var(--transition), background var(--transition);
+}
+
+.dropzone:hover, .dropzone.dragover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.dropzone-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.dropzone-sub {
+  font-size: 11px;
+  color: var(--text-muted);
+  margin-top: 2px;
+  font-family: var(--font-mono);
+}
+
+/* ── Utility Sub-Cards in General Calculations ────────────────── */
+.util-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+  gap: 16px;
+}
+
+.inline-badge {
+  display: inline-block;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: var(--bg-subtle);
+  color: var(--text-primary);
+}
+
+.inline-badge.gas { background: var(--gas-soft); color: var(--gas); }
+.inline-badge.oil { background: var(--oil-soft); color: var(--oil); }
+.inline-badge.water { background: #e8f0fa; color: var(--water); }
 
 /* ── Responsive ───────────────────────────────────────────────── */
 @media (max-width: 960px) {
