@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "petrocalc"
+version = "0.1.0"
+description = "Verified Oil & Gas Engineering Calculators — Reservoir, Drilling & Production (Oilfield & SI Units)"
+readme = "README.md"
+license = { text = "MIT" }
+authors = [{ name = "Vinod Kumar Madem" }]
+requires-python = ">=3.10"
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0"]
+
+[tool.setuptools.packages.find]
+include = ["petrocalc*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
