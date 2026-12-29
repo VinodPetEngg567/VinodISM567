@@ -1,4 +1,4 @@
-# PetroCalc — Oil & Gas Engineering Calculators
+# Oil & Gas Technical Calculator
 
 [![CI](https://github.com/VinodPetEngg567/VinodISM567/actions/workflows/ci.yml/badge.svg)](https://github.com/VinodPetEngg567/VinodISM567/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-0b5d6b.svg)](LICENSE)

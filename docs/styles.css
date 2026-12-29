@@ -1,4 +1,4 @@
-/* ── PetroCalc Technical Workbench Design System ──────────────── */
+/* ── Oil & Gas Technical Calculator Design System ────────────── */
 :root {
   --bg-canvas: #f6f5f0;
   --bg-surface: #ffffff;
@@ -109,8 +109,9 @@ button, input, select, textarea {
 
 .brand-name {
   font-weight: 600;
-  font-size: 15px;
+  font-size: 14.5px;
   letter-spacing: -0.02em;
+  white-space: nowrap;
 }
 
 .brand-sub {

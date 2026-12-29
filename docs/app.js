@@ -1,4 +1,4 @@
-/* PetroCalc v0.2 — Interactive Reservoir Engineering Workbench */
+/* Oil & Gas Technical Calculator v0.2 — Interactive Reservoir Engineering Workbench */
 (function () {
   'use strict';
 
@@ -562,7 +562,7 @@
     bindNum('v-z', (x) => { v.zFactor = x; });
     bindNum('v-bg', (x) => { v.bgRcfScf = x; });
     bindNum('v-grf', (x) => { v.gasRfPct = x; });
-    document.getElementById('btn-copy-vol')?.addEventListener('click', () => copySummary([`PetroCalc Volumetrics (${isOil ? 'Oil' : 'Gas'})`]));
+    document.getElementById('btn-copy-vol')?.addEventListener('click', () => copySummary([`Oil & Gas Technical Calculator — Volumetrics (${isOil ? 'Oil' : 'Gas'})`]));
   }
 
   /* ── Tool 2: 6-Fluid PVT Analysis ──────────────────────────────── */
@@ -976,7 +976,7 @@
     bindNum('wb-ks', (x) => { f.kSkinMd = x; });
     bindNum('wb-rs', (x) => { f.rSkinFt = fromDisp.len(x); });
     bindNum('wb-s', (x) => { f.skin = x; });
-    document.getElementById('btn-copy-wb')?.addEventListener('click', () => copySummary([`PetroCalc Near-Wellbore Flow (${f.regime})`]));
+    document.getElementById('btn-copy-wb')?.addEventListener('click', () => copySummary([`Oil & Gas Technical Calculator — Near-Wellbore Flow (${f.regime})`]));
   }
 
   /* ── Tool 5: MDT Analysis (Excel/CSV) & General PVT Utilities ──── */
