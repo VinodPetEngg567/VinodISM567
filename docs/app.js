@@ -133,6 +133,12 @@
     },
   };
 
+  const cloneData = (obj) => JSON.parse(JSON.stringify(obj));
+  const DEFAULT_RES_SNAPSHOT = cloneData({
+    vol: state.vol, pvt: state.pvt, dca: state.dca, wb: state.wb, gen: state.gen,
+  });
+  const RES_TOOL_KEY = { volumetrics: 'vol', pvt: 'pvt', dca: 'dca', wellbore: 'wb', general: 'gen' };
+
   /* ── Presets ───────────────────────────────────────────────────── */
   const FLUID_DEFAULTS = {
     dry_gas: { pressurePsia: 2800, temperatureF: 175, gasGravity: 0.62, yCo2Pct: 1.0, yH2sPct: 0, cgrStbMmscf: 0, pMaxPsia: 5500 },
@@ -454,7 +460,47 @@
     return Math.round(v).toLocaleString('en-US');
   }
 
+  function isDarkTheme() {
+    return document.documentElement.dataset.theme === 'dark';
+  }
+
+  function svgPalette() {
+    if (isDarkTheme()) {
+      return {
+        canvas: '#0f1922',
+        frame: '#26394a',
+        gridY: '#1e2e3d',
+        gridX: '#1e2e3d',
+        axis: '#c5d2dc',
+        tick: '#94a7b7',
+        ink: '#e8eff5',
+        accent: '#2bb5c7',
+        amberText: '#f5b942',
+        tealText: '#53d1e2',
+        casing: '#243442',
+        mud: '#1b2a36',
+        formation: '#202b33',
+      };
+    }
+    return {
+      canvas: '#fcfbf8',
+      frame: '#ddd9cf',
+      gridY: '#e9e6de',
+      gridX: '#f0ede6',
+      axis: '#4a5a66',
+      tick: '#6f7e89',
+      ink: '#13202a',
+      accent: '#0b5d6b',
+      amberText: '#7c4a12',
+      tealText: '#0b5d6b',
+      casing: '#d6dce0',
+      mud: '#eef3f7',
+      formation: '#e5e0d4',
+    };
+  }
+
   function renderTornadoChart(items, unitStr, baseVal) {
+    const pal = svgPalette();
     const W = 620, H = 250, padL = 128, padR = 26, padT = 26, padB = 38;
     const plotW = W - padL - padR, plotH = H - padT - padB;
     const allMin = Math.min(...items.map((d) => d.low)), allMax = Math.max(...items.map((d) => d.high));
@@ -465,8 +511,8 @@
     const rowH = plotH / items.length, barH = Math.min(22, rowH * 0.62);
 
     const gridLines = ticks.map((t) => `
-      <line x1="${sx(t).toFixed(1)}" y1="${padT}" x2="${sx(t).toFixed(1)}" y2="${H - padB}" stroke="#e6e2d8" stroke-width="1"/>
-      <text x="${sx(t).toFixed(1)}" y="${H - padB + 16}" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="10.5" fill="#6f7e89">${fmt(t, t < 10 ? 2 : 1)}</text>
+      <line x1="${sx(t).toFixed(1)}" y1="${padT}" x2="${sx(t).toFixed(1)}" y2="${H - padB}" stroke="${pal.gridY}" stroke-width="1"/>
+      <text x="${sx(t).toFixed(1)}" y="${H - padB + 16}" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="10.5" fill="${pal.tick}">${fmt(t, t < 10 ? 2 : 1)}</text>
     `).join('');
 
     const bars = items.map((d, i) => {
@@ -476,11 +522,11 @@
       return `
         <g class="tornado-row" data-t-param="${escapeHtml(d.parameter)}" data-t-low="${fmt(d.low, 2)}" data-t-base="${fmt(baseVal, 2)}" data-t-high="${fmt(d.high, 2)}" data-t-swing="${fmt(swing, 2)}" data-t-unit="${escapeHtml(unitStr)}">
           <rect class="tornado-hit" x="4" y="${(cy - rowH / 2).toFixed(1)}" width="${W - 8}" height="${rowH.toFixed(1)}" fill="transparent" rx="3"/>
-          <text x="${padL - 10}" y="${cy + 4}" text-anchor="end" font-family="IBM Plex Sans, sans-serif" font-size="12" fill="#4a5a66">${escapeHtml(d.parameter)}</text>
+          <text x="${padL - 10}" y="${cy + 4}" text-anchor="end" font-family="IBM Plex Sans, sans-serif" font-size="12" fill="${pal.axis}">${escapeHtml(d.parameter)}</text>
           <rect x="${Math.min(lx, bx).toFixed(1)}" y="${y.toFixed(1)}" width="${Math.abs(bx - lx).toFixed(1)}" height="${barH.toFixed(1)}" rx="2" fill="#c97d2f" opacity="0.88"/>
           <rect x="${Math.min(bx, hx).toFixed(1)}" y="${y.toFixed(1)}" width="${Math.abs(hx - bx).toFixed(1)}" height="${barH.toFixed(1)}" rx="2" fill="#0b5d6b" opacity="0.92"/>
-          <text x="${(lx - 4).toFixed(1)}" y="${cy + 3.5}" text-anchor="end" font-family="IBM Plex Mono, monospace" font-size="9.5" fill="#7c4a12">${fmt(d.low, 2)}</text>
-          <text x="${(hx + 4).toFixed(1)}" y="${cy + 3.5}" text-anchor="start" font-family="IBM Plex Mono, monospace" font-size="9.5" fill="#0b5d6b">${fmt(d.high, 2)}</text>
+          <text x="${(lx - 4).toFixed(1)}" y="${cy + 3.5}" text-anchor="end" font-family="IBM Plex Mono, monospace" font-size="9.5" fill="${pal.amberText}">${fmt(d.low, 2)}</text>
+          <text x="${(hx + 4).toFixed(1)}" y="${cy + 3.5}" text-anchor="start" font-family="IBM Plex Mono, monospace" font-size="9.5" fill="${pal.tealText}">${fmt(d.high, 2)}</text>
         </g>
       `;
     }).join('');
@@ -496,15 +542,16 @@
     return `
       <svg class="tornado-svg" data-export-id="${exportId}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Tornado sensitivity chart">
         ${gridLines}
-        <line x1="${sx(baseVal).toFixed(1)}" y1="${padT - 4}" x2="${sx(baseVal).toFixed(1)}" y2="${H - padB}" stroke="#13202a" stroke-width="1.5" stroke-dasharray="3 3"/>
-        <text x="${sx(baseVal).toFixed(1)}" y="${padT - 9}" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="10" font-weight="600" fill="#13202a">Base ${fmt(baseVal, 2)}</text>
+        <line x1="${sx(baseVal).toFixed(1)}" y1="${padT - 4}" x2="${sx(baseVal).toFixed(1)}" y2="${H - padB}" stroke="${pal.ink}" stroke-width="1.5" stroke-dasharray="3 3"/>
+        <text x="${sx(baseVal).toFixed(1)}" y="${padT - 9}" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="10" font-weight="600" fill="${pal.ink}">Base ${fmt(baseVal, 2)}</text>
         ${bars}
-        <text x="${padL + plotW / 2}" y="${H - 6}" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="10.5" fill="#6f7e89">Recoverable Oil (${unitStr})</text>
+        <text x="${padL + plotW / 2}" y="${H - 6}" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="10.5" fill="${pal.tick}">Recoverable Oil (${unitStr})</text>
       </svg>
     `;
   }
 
   function renderHistogramChart(hist, stats, unitStr, xLabel, barColor = '#0b5d6b') {
+    const pal = svgPalette();
     const W = 620, H = 256, padL = 52, padR = 24, padT = 38, padB = 40;
     const plotW = W - padL - padR, plotH = H - padT - padB;
     const xMin = hist[0].x0;
@@ -519,11 +566,11 @@
 
     const grid = [
       ...yTicks.map((t) => `
-        <line x1="${padL}" y1="${sy(t).toFixed(1)}" x2="${W - padR}" y2="${sy(t).toFixed(1)}" stroke="#e9e6de" stroke-width="1"/>
-        <text x="${padL - 8}" y="${(sy(t) + 3.5).toFixed(1)}" text-anchor="end" font-family="IBM Plex Mono, monospace" font-size="10" fill="#6f7e89">${fmt(t, t < 10 ? 1 : 0)}%</text>
+        <line x1="${padL}" y1="${sy(t).toFixed(1)}" x2="${W - padR}" y2="${sy(t).toFixed(1)}" stroke="${pal.gridY}" stroke-width="1"/>
+        <text x="${padL - 8}" y="${(sy(t) + 3.5).toFixed(1)}" text-anchor="end" font-family="IBM Plex Mono, monospace" font-size="10" fill="${pal.tick}">${fmt(t, t < 10 ? 1 : 0)}%</text>
       `),
       ...xTicks.map((t) => `
-        <text x="${sx(t).toFixed(1)}" y="${H - padB + 15}" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="10" fill="#6f7e89">${fmt(t, t < 10 ? 2 : 1)}</text>
+        <text x="${sx(t).toFixed(1)}" y="${H - padB + 15}" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="10" fill="${pal.tick}">${fmt(t, t < 10 ? 2 : 1)}</text>
       `),
     ].join('');
 
@@ -543,9 +590,9 @@
     // Place vertical markers with two-tier collision-avoiding labels
     const rawMarkers = [
       { key: 'P90', val: stats.p90, color: '#c97d2f', dash: '4 3' },
-      { key: 'P50', val: stats.p50, color: '#13202a', dash: '4 3' },
-      { key: 'Mean', val: stats.mean, color: '#6b3fa0', dash: '2 2' },
-      { key: 'P10', val: stats.p10, color: '#1b7a54', dash: '4 3' },
+      { key: 'P50', val: stats.p50, color: pal.ink, dash: '4 3' },
+      { key: 'Mean', val: stats.mean, color: isDarkTheme() ? '#b794f4' : '#6b3fa0', dash: '2 2' },
+      { key: 'P10', val: stats.p10, color: isDarkTheme() ? '#34b27b' : '#1b7a54', dash: '4 3' },
     ].filter((m) => Number.isFinite(m.val) && m.val >= xMin && m.val <= xMax)
      .sort((a, b) => a.val - b.val);
 
@@ -554,7 +601,6 @@
       const mx = sx(m.val);
       const label = `${m.key} ${fmt(m.val, m.val < 10 ? 2 : 1)}`;
       const estW = label.length * 5.6 + 8;
-      // Pick top row (y=12) or second row (y=25) to avoid overlap
       let row = 0;
       if (mx - estW / 2 < rowLastX[0] + 6) {
         if (mx - estW / 2 >= rowLastX[1] + 6) row = 1;
@@ -600,17 +646,18 @@
 
     return `
       <svg class="chart-interactive" data-export-id="${exportId}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Monte Carlo probability histogram">
-        <rect x="${padL}" y="${padT}" width="${plotW}" height="${plotH}" fill="#fcfbf8" stroke="#ddd9cf" stroke-width="1"/>
+        <rect x="${padL}" y="${padT}" width="${plotW}" height="${plotH}" fill="${pal.canvas}" stroke="${pal.frame}" stroke-width="1"/>
         ${grid}
         ${bars}
         ${markersSvg}
-        <text x="${padL + plotW / 2}" y="${H - 7}" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="10.5" fill="#4a5a66">${escapeHtml(xLabel)}</text>
-        <text transform="translate(14,${padT + plotH / 2}) rotate(-90)" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="10.5" fill="#4a5a66">Frequency (%)</text>
+        <text x="${padL + plotW / 2}" y="${H - 7}" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="10.5" fill="${pal.axis}">${escapeHtml(xLabel)}</text>
+        <text transform="translate(14,${padT + plotH / 2}) rotate(-90)" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="10.5" fill="${pal.axis}">Frequency (%)</text>
       </svg>
     `;
   }
 
   function renderSpearmanTornadoChart(items, posColor = '#0b5d6b') {
+    const pal = svgPalette();
     const W = 620, padL = 128, padR = 32, padT = 24, padB = 38;
     const H = Math.max(195, padT + padB + items.length * 32);
     const plotW = W - padL - padR, plotH = H - padT - padB;
@@ -621,8 +668,8 @@
     const barH = Math.min(20, rowH * 0.62);
 
     const grid = ticks.map((t) => `
-      <line x1="${sx(t).toFixed(1)}" y1="${padT}" x2="${sx(t).toFixed(1)}" y2="${H - padB}" stroke="${t === 0 ? '#13202a' : '#e6e2d8'}" stroke-width="${t === 0 ? '1.4' : '1'}" ${t === 0 ? '' : 'stroke-dasharray="3 3"'}/>
-      <text x="${sx(t).toFixed(1)}" y="${H - padB + 15}" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="10" fill="#6f7e89">${t > 0 ? `+${t.toFixed(1)}` : t.toFixed(1)}</text>
+      <line x1="${sx(t).toFixed(1)}" y1="${padT}" x2="${sx(t).toFixed(1)}" y2="${H - padB}" stroke="${t === 0 ? pal.ink : pal.gridY}" stroke-width="${t === 0 ? '1.4' : '1'}" ${t === 0 ? '' : 'stroke-dasharray="3 3"'}/>
+      <text x="${sx(t).toFixed(1)}" y="${H - padB + 15}" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="10" fill="${pal.tick}">${t > 0 ? `+${t.toFixed(1)}` : t.toFixed(1)}</text>
     `).join('');
 
     const bars = items.map((d, i) => {
@@ -637,11 +684,11 @@
       const lx = isPos ? Math.min(W - padR - 4, rx + 6) : Math.max(padL + 4, rx - 6);
       const anchor = isPos ? (rx + 78 > W - padR ? 'end' : 'start') : (rx - 78 < padL ? 'start' : 'end');
       const finalLx = isPos && anchor === 'end' ? rx - 6 : (!isPos && anchor === 'start' ? rx + 6 : lx);
-      const textFill = (isPos && anchor === 'end') || (!isPos && anchor === 'start') ? '#ffffff' : (isPos ? '#0b4c57' : '#7c4a12');
+      const textFill = (isPos && anchor === 'end') || (!isPos && anchor === 'start') ? '#ffffff' : (isPos ? pal.tealText : pal.amberText);
       return `
         <g class="spearman-row" data-s-param="${escapeHtml(d.parameter)}" data-s-rho="${(isPos ? '+' : '') + d.rho.toFixed(3)}" data-s-var="${d.variancePct.toFixed(1)}" data-s-dir="${isPos ? 'Positive (Direct)' : 'Negative (Inverse)'}">
           <rect class="tornado-hit" x="4" y="${(cy - rowH / 2).toFixed(1)}" width="${W - 8}" height="${rowH.toFixed(1)}" fill="transparent" rx="3"/>
-          <text x="${padL - 10}" y="${cy + 4}" text-anchor="end" font-family="IBM Plex Sans, sans-serif" font-size="11.5" fill="#4a5a66">${escapeHtml(d.parameter)}</text>
+          <text x="${padL - 10}" y="${cy + 4}" text-anchor="end" font-family="IBM Plex Sans, sans-serif" font-size="11.5" fill="${pal.axis}">${escapeHtml(d.parameter)}</text>
           <rect x="${bx.toFixed(1)}" y="${y.toFixed(1)}" width="${bw.toFixed(1)}" height="${barH.toFixed(1)}" rx="2" fill="${fill}" opacity="0.90"/>
           <text x="${finalLx.toFixed(1)}" y="${cy + 3.5}" text-anchor="${anchor}" font-family="IBM Plex Mono, monospace" font-size="9.5" font-weight="600" fill="${textFill}">${lbl}</text>
         </g>
@@ -658,10 +705,10 @@
 
     return `
       <svg class="tornado-svg" data-export-id="${exportId}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Spearman rank sensitivity tornado chart">
-        <rect x="${padL}" y="${padT}" width="${plotW}" height="${plotH}" fill="#fcfbf8" stroke="#ddd9cf" stroke-width="1"/>
+        <rect x="${padL}" y="${padT}" width="${plotW}" height="${plotH}" fill="${pal.canvas}" stroke="${pal.frame}" stroke-width="1"/>
         ${grid}
         ${bars}
-        <text x="${padL + plotW / 2}" y="${H - 7}" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="10.5" fill="#4a5a66">Spearman Rank Correlation (ρs) · % of Total Variance</text>
+        <text x="${padL + plotW / 2}" y="${H - 7}" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="10.5" fill="${pal.axis}">Spearman Rank Correlation (ρs) · % of Total Variance</text>
       </svg>
     `;
   }
@@ -672,6 +719,7 @@
     yFormat = (v) => fmt(v, 2), xFormat = (v) => fmt(v, 0),
     secondary = null, logX = false, logY = false, invertY = false, readoutMode = 'auto',
   }) {
+    const pal = svgPalette();
     const padL = 64, padR = secondary ? 64 : 24, padT = 20, padB = 42;
     const plotW = width - padL - padR, plotH = height - padT - padB;
 
@@ -726,12 +774,12 @@
 
     const grid = [
       ...yTicks.map((t) => `
-        <line x1="${padL}" y1="${mapY(t).toFixed(1)}" x2="${width - padR}" y2="${mapY(t).toFixed(1)}" stroke="#e9e6de" stroke-width="1"/>
-        <text x="${padL - 8}" y="${(mapY(t) + 3.5).toFixed(1)}" text-anchor="end" font-family="IBM Plex Mono, monospace" font-size="10.5" fill="#6f7e89">${yFormat(t)}</text>
+        <line x1="${padL}" y1="${mapY(t).toFixed(1)}" x2="${width - padR}" y2="${mapY(t).toFixed(1)}" stroke="${pal.gridY}" stroke-width="1"/>
+        <text x="${padL - 8}" y="${(mapY(t) + 3.5).toFixed(1)}" text-anchor="end" font-family="IBM Plex Mono, monospace" font-size="10.5" fill="${pal.tick}">${yFormat(t)}</text>
       `),
       ...xTicks.map((t) => `
-        <line x1="${mapX(t).toFixed(1)}" y1="${padT}" x2="${mapX(t).toFixed(1)}" y2="${height - padB}" stroke="#f0ede6" stroke-width="1"/>
-        <text x="${mapX(t).toFixed(1)}" y="${height - padB + 16}" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="10.5" fill="#6f7e89">${xFormat(t)}</text>
+        <line x1="${mapX(t).toFixed(1)}" y1="${padT}" x2="${mapX(t).toFixed(1)}" y2="${height - padB}" stroke="${pal.gridX}" stroke-width="1"/>
+        <text x="${mapX(t).toFixed(1)}" y="${height - padB + 16}" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="10.5" fill="${pal.tick}">${xFormat(t)}</text>
       `),
     ].join('');
 
@@ -775,7 +823,7 @@
       const by = Math.max(padT + 2, my - 22);
       markSvg = `
         <circle cx="${mx.toFixed(1)}" cy="${my.toFixed(1)}" r="5" fill="${marker.color}" stroke="#fff" stroke-width="2"/>
-        <rect x="${bx.toFixed(1)}" y="${by.toFixed(1)}" width="120" height="20" rx="4" fill="#13202a" opacity="0.9"/>
+        <rect x="${bx.toFixed(1)}" y="${by.toFixed(1)}" width="120" height="20" rx="4" fill="#13202a" opacity="0.92"/>
         <text x="${(bx + 60).toFixed(1)}" y="${(by + 13.5).toFixed(1)}" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="9.5" fill="#fff">${escapeHtml(marker.label)}</text>
       `;
     }
@@ -785,7 +833,7 @@
 
     return `
       <svg class="chart-interactive" data-chart-id="${chartId}" data-export-id="${exportId}" viewBox="0 0 ${width} ${height}" role="img" aria-label="${escapeHtml(yLabel)} vs ${escapeHtml(xLabel)}">
-        <rect x="${padL}" y="${padT}" width="${plotW}" height="${plotH}" fill="#fcfbf8" stroke="#ddd9cf" stroke-width="1"/>
+        <rect x="${padL}" y="${padT}" width="${plotW}" height="${plotH}" fill="${pal.canvas}" stroke="${pal.frame}" stroke-width="1"/>
         ${bandSvg}
         ${grid}
         ${hLineSvg}
@@ -795,8 +843,8 @@
         ${dots}
         ${markSvg}
         <g class="chart-hover" pointer-events="none"></g>
-        <text x="${padL + plotW / 2}" y="${height - 8}" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="10.5" fill="#4a5a66">${escapeHtml(xLabel)}</text>
-        <text transform="translate(16,${padT + plotH / 2}) rotate(-90)" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="10.5" fill="#4a5a66">${escapeHtml(yLabel)}</text>
+        <text x="${padL + plotW / 2}" y="${height - 8}" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="10.5" fill="${pal.axis}">${escapeHtml(xLabel)}</text>
+        <text transform="translate(16,${padT + plotH / 2}) rotate(-90)" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="10.5" fill="${pal.axis}">${escapeHtml(yLabel)}</text>
       </svg>
     `;
   }
@@ -1263,7 +1311,7 @@
               <div class="chart-wrap">${renderHistogramChart(mcActiveDisp.histogram, mcActiveDisp, mcUnitStr, `${targetLabel} (${mcUnitStr})`, accentColor)}</div>
               <div class="chart-legend">
                 <span class="legend-item"><span class="legend-swatch" style="background:#c97d2f;"></span>P90 (Low)</span>
-                <span class="legend-item"><span class="legend-swatch" style="background:#13202a;"></span>P50 (Median)</span>
+                <span class="legend-item"><span class="legend-swatch" style="background:${svgPalette().ink};"></span>P50 (Median)</span>
                 <span class="legend-item"><span class="legend-swatch" style="background:#6b3fa0;"></span>Mean</span>
                 <span class="legend-item"><span class="legend-swatch" style="background:#1b7a54;"></span>P10 (High)</span>
               </div>
@@ -1285,8 +1333,8 @@
                 yFormat: (y) => `${fmt(y, 0)}%`,
                 hLines: [
                   { y: 90, color: '#c97d2f', label: `P90: ${fmt(mcActiveDisp.p90, dDigits)}` },
-                  { y: 50, color: '#13202a', label: `P50: ${fmt(mcActiveDisp.p50, dDigits)}` },
-                  { y: 10, color: '#1b7a54', label: `P10: ${fmt(mcActiveDisp.p10, dDigits)}` },
+                  { y: 50, color: svgPalette().ink, label: `P50: ${fmt(mcActiveDisp.p50, dDigits)}` },
+                  { y: 10, color: isDarkTheme() ? '#34b27b' : '#1b7a54', label: `P10: ${fmt(mcActiveDisp.p10, dDigits)}` },
                 ],
               })}</div>
             </div>
@@ -1542,7 +1590,7 @@
           xMin: 0, xMax: toDisp.press(Math.max(g.pMaxPsia, r.pbPsia * 1.35, g.pressurePsia * 1.1)),
           yMin: 1.0, yMax: Math.max(...boPts.map((p) => p.y)) * 1.08,
           yFormat: (v) => v.toFixed(2), xFormat: (v) => fmt(v, 0),
-          marker: { x: toDisp.press(g.pressurePsia), y: r.boRbStb, color: '#13202a', label: `Bo = ${r.boRbStb.toFixed(3)}` },
+          marker: { x: toDisp.press(g.pressurePsia), y: r.boRbStb, color: svgPalette().ink, label: `Bo = ${r.boRbStb.toFixed(3)}` },
         });
 
         resultsHtml = `
@@ -2310,6 +2358,9 @@
     } else if (window.PetroDP) {
       window.PetroDP.render(state.disc, state.tool, ws);
     }
+    if (window.PetroWorkspace && window.PetroWorkspace.onRender) {
+      window.PetroWorkspace.onRender();
+    }
     injectChartExportBars(ws);
   }
 
@@ -2334,10 +2385,78 @@
     });
   });
 
+  function getToolSnapshot(disc = state.disc, tool = state.tool) {
+    if (disc === 'reservoir') {
+      const k = RES_TOOL_KEY[tool];
+      return k ? cloneData(state[k]) : null;
+    }
+    return window.PetroDP ? window.PetroDP.getToolState(tool) : null;
+  }
+
+  function applyToolSnapshot(disc, tool, data) {
+    if (!data) return false;
+    if (disc === 'reservoir') {
+      const k = RES_TOOL_KEY[tool];
+      if (!k) return false;
+      state[k] = cloneData(data);
+      return true;
+    }
+    return window.PetroDP ? window.PetroDP.setToolState(tool, data) : false;
+  }
+
+  function resetCurrentTool(disc = state.disc, tool = state.tool) {
+    if (disc === 'reservoir') {
+      const k = RES_TOOL_KEY[tool];
+      if (k && DEFAULT_RES_SNAPSHOT[k]) {
+        state[k] = cloneData(DEFAULT_RES_SNAPSHOT[k]);
+        render();
+        return true;
+      }
+      return false;
+    }
+    if (window.PetroDP && window.PetroDP.resetTool(tool)) {
+      render();
+      return true;
+    }
+    return false;
+  }
+
+  function getAllSnapshot() {
+    return {
+      unit: state.unit,
+      disc: state.disc,
+      tool: state.tool,
+      reservoir: cloneData({ vol: state.vol, pvt: state.pvt, dca: state.dca, wb: state.wb, gen: state.gen }),
+      dp: window.PetroDP ? window.PetroDP.getAllState() : null,
+    };
+  }
+
+  function applyAllSnapshot(snap) {
+    if (!snap) return;
+    if (snap.unit === 'field' || snap.unit === 'si') state.unit = snap.unit;
+    if (snap.reservoir) {
+      ['vol', 'pvt', 'dca', 'wb', 'gen'].forEach((k) => {
+        if (snap.reservoir[k]) state[k] = cloneData(snap.reservoir[k]);
+      });
+    }
+    if (snap.dp && window.PetroDP) window.PetroDP.setAllState(snap.dp);
+    if (snap.disc && DISCIPLINES[snap.disc]) {
+      state.disc = snap.disc;
+      if (snap.tool && DISCIPLINES[snap.disc].tabs.some((x) => x.id === snap.tool)) {
+        state.tool = snap.tool;
+      } else {
+        state.tool = DISCIPLINES[snap.disc].tabs[0].id;
+      }
+      history.replaceState(null, '', `#${state.disc}/${state.tool}`);
+    }
+    render();
+  }
+
   window.PetroApp = {
-    state, U, isSI, unitLabel, toDisp, fromDisp,
+    state, DISCIPLINES, U, isSI, unitLabel, toDisp, fromDisp,
     fmt, fmtInput, escapeHtml, showToast, downloadCsv, copySummary,
-    renderLineChart, fieldHtml, bindNum, render,
+    svgPalette, renderLineChart, fieldHtml, bindNum, render,
+    getToolSnapshot, applyToolSnapshot, resetCurrentTool, getAllSnapshot, applyAllSnapshot,
   };
 
   function boot() {
@@ -2351,6 +2470,9 @@
     } else if (DISCIPLINES.reservoir.tabs.some((x) => x.id === rawHash)) {
       state.disc = 'reservoir';
       state.tool = rawHash;
+    }
+    if (window.PetroWorkspace && window.PetroWorkspace.init) {
+      window.PetroWorkspace.init();
     }
     render();
   }

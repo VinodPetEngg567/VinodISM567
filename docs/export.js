@@ -291,6 +291,25 @@
         clone.setAttribute('height', String(svgH));
         // Strip interactive hover overlays before rasterizing
         clone.querySelectorAll('.chart-hover').forEach((n) => n.remove());
+        // Always normalize dark workstation palette to clean white-paper print palette on exported PNG/JPG
+        const darkToLight = {
+          '#0f1922': '#fcfbf8',
+          '#111d27': '#fcfbf8',
+          '#1e2e3d': '#e9e6de',
+          '#26394a': '#ddd9cf',
+          '#94a7b7': '#6f7e89',
+          '#c5d2dc': '#4a5a66',
+          '#e8eff5': '#13202a',
+          '#1b2a36': '#eef3f7',
+          '#243442': '#d6dce0',
+          '#202b33': '#e5e0d4',
+        };
+        clone.querySelectorAll('*').forEach((el) => {
+          ['fill', 'stroke'].forEach((attr) => {
+            const val = (el.getAttribute(attr) || '').toLowerCase();
+            if (darkToLight[val]) el.setAttribute(attr, darkToLight[val]);
+          });
+        });
         clone.querySelectorAll('text').forEach((t) => {
           const ff = t.getAttribute('font-family') || '';
           if (ff.includes('IBM Plex Mono')) t.setAttribute('font-family', 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace');

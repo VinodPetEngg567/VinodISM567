@@ -45,6 +45,20 @@
     sep: { orientation: 'horizontal', gasMmscf: 12, oilStb: 2500, pPsia: 550, tF: 105, gasSg: 0.70, z: 0.89, api: 35, retMin: 3.0, sr: 3.0, kFps: 0 },
   };
 
+  const cloneDp = (obj) => JSON.parse(JSON.stringify(obj));
+  const DEFAULT_DP_SNAPSHOT = cloneDp(dpState);
+  const DP_TOOL_KEY = {
+    hydraulics: 'hyd',
+    'well-control': 'wc',
+    'mud-mixing': 'mud',
+    cementing: 'cem',
+    directional: 'dir',
+    ipr: 'ipr',
+    choke: 'choke',
+    tubing: 'tub',
+    separator: 'sep',
+  };
+
   const bblDisp = (v) => (window.PetroApp.isSI() ? v * 0.158987294928 : v);
   const bblFrom = (v) => (window.PetroApp.isSI() ? v / 0.158987294928 : v);
   const lbDisp = (v) => (window.PetroApp.isSI() ? v * 0.45359237 : v);
@@ -142,7 +156,7 @@
         xLabel: 'Pump Strokes (surface → bit)', yLabel: `Drillpipe Pressure (${A.unitLabel.press()})`,
         xMin: 0, xMax: r.strokesToBit, yMin: Math.max(0, A.toDisp.press(r.fcpPsi) * 0.85), yMax: A.toDisp.press(r.icpPsi) * 1.08,
         xFormat: (v) => A.fmt(v, 0), yFormat: (v) => A.fmt(v, 0),
-        marker: { x: 0, y: A.toDisp.press(r.icpPsi), color: '#13202a', label: `ICP ${A.fmt(A.toDisp.press(r.icpPsi), 0)}` },
+        marker: { x: 0, y: A.toDisp.press(r.icpPsi), color: A.svgPalette().ink, label: `ICP ${A.fmt(A.toDisp.press(r.icpPsi), 0)}` },
       });
       resHtml = `
         ${r.warning ? `<div class="notice warn">${A.escapeHtml(r.warning)}</div>` : ''}
@@ -372,34 +386,35 @@
     const yTail = mapY(r.tailTopMdFt);
     const yFc = mapY(Math.max(0, c.mdFt - c.shoeTrackFt));
 
+    const pal = A.svgPalette ? A.svgPalette() : { canvas: '#fcfbf8', formation: '#e5e0d4', casing: '#d6dce0', mud: '#eef3f7', axis: '#4a5a66', ink: '#13202a', tealText: '#0b5d6b' };
     return `
       <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Primary cementing wellbore schematic">
         <!-- Formation background -->
-        <rect x="0" y="0" width="${W}" height="${H}" fill="#fcfbf8" rx="6" />
+        <rect x="0" y="0" width="${W}" height="${H}" fill="${pal.canvas}" rx="6" />
         <!-- Open hole walls below prev shoe -->
-        <rect x="116" y="${yShoe.toFixed(1)}" width="108" height="${(botY - yShoe).toFixed(1)}" fill="#e5e0d4" stroke="#9e9684" stroke-width="1"/>
+        <rect x="116" y="${yShoe.toFixed(1)}" width="108" height="${(botY - yShoe).toFixed(1)}" fill="${pal.formation}" stroke="#9e9684" stroke-width="1"/>
         <!-- Previous casing above prev shoe -->
-        <rect x="112" y="${topY}" width="116" height="${(yShoe - topY).toFixed(1)}" fill="#d6dce0" stroke="#4a5a66" stroke-width="1.5"/>
+        <rect x="112" y="${topY}" width="116" height="${(yShoe - topY).toFixed(1)}" fill="${pal.casing}" stroke="${pal.axis}" stroke-width="1.5"/>
         <!-- Lead cement in annulus -->
         <rect x="116" y="${yToc.toFixed(1)}" width="108" height="${Math.max(0, yTail - yToc).toFixed(1)}" fill="#0b5d6b" opacity="0.72"><title>Lead Cement: ${A.fmt(bblDisp(r.leadVolBbl), 1)} ${volUnit()} · ${A.fmt(r.leadSacks, 0)} sk (${mwDisp(c.leadMw).toFixed(1)} ${mwUnit()})</title></rect>
         <!-- Tail cement in annulus -->
         <rect x="116" y="${yTail.toFixed(1)}" width="108" height="${Math.max(0, botY - yTail).toFixed(1)}" fill="#b2630e" opacity="0.88"><title>Tail Cement: ${A.fmt(bblDisp(r.tailVolBbl), 1)} ${volUnit()} · ${A.fmt(r.tailSacks, 0)} sk (${mwDisp(c.tailMw).toFixed(1)} ${mwUnit()})</title></rect>
         <!-- Production casing body -->
-        <rect x="144" y="${topY}" width="52" height="${(botY - topY).toFixed(1)}" fill="#eef3f7" stroke="#13202a" stroke-width="2.2"><title>Displacement Mud: ${A.fmt(bblDisp(r.dispVolBbl), 1)} ${volUnit()} · ${A.fmt(r.dispStrokes, 0)} stk (${mwDisp(c.dispMw).toFixed(1)} ${mwUnit()})</title></rect>
+        <rect x="144" y="${topY}" width="52" height="${(botY - topY).toFixed(1)}" fill="${pal.mud}" stroke="${pal.ink}" stroke-width="2.2"><title>Displacement Mud: ${A.fmt(bblDisp(r.dispVolBbl), 1)} ${volUnit()} · ${A.fmt(r.dispStrokes, 0)} stk (${mwDisp(c.dispMw).toFixed(1)} ${mwUnit()})</title></rect>
         <!-- Shoe track cement inside casing -->
         <rect x="145" y="${yFc.toFixed(1)}" width="50" height="${Math.max(3, botY - yFc).toFixed(1)}" fill="#b2630e" opacity="0.9"><title>Shoe Track: ${A.fmt(bblDisp(r.shoeTrackBbl), 1)} ${volUnit()} (${A.fmt(A.toDisp.len(c.shoeTrackFt), 0)} ${A.unitLabel.len()})</title></rect>
         <!-- Float collar marker -->
-        <line x1="142" y1="${yFc.toFixed(1)}" x2="198" y2="${yFc.toFixed(1)}" stroke="#13202a" stroke-width="2"/>
+        <line x1="142" y1="${yFc.toFixed(1)}" x2="198" y2="${yFc.toFixed(1)}" stroke="${pal.ink}" stroke-width="2"/>
         <!-- Depth labels -->
-        <text x="170" y="15" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="9.5" fill="#4a5a66">Surface · Disp ${mwDisp(c.dispMw).toFixed(1)} ${mwUnit()}</text>
+        <text x="170" y="15" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="9.5" fill="${pal.axis}">Surface · Disp ${mwDisp(c.dispMw).toFixed(1)} ${mwUnit()}</text>
         <line x1="78" y1="${yToc.toFixed(1)}" x2="116" y2="${yToc.toFixed(1)}" stroke="#0b5d6b" stroke-width="1" stroke-dasharray="2 2"/>
-        <text x="74" y="${(yToc + 3).toFixed(1)}" text-anchor="end" font-family="IBM Plex Mono, monospace" font-size="9" fill="#0b5d6b">TOC ${A.fmt(A.toDisp.len(c.tocMdFt), 0)}</text>
-        <line x1="228" y1="${yShoe.toFixed(1)}" x2="258" y2="${yShoe.toFixed(1)}" stroke="#4a5a66" stroke-width="1"/>
-        <text x="262" y="${(yShoe + 3).toFixed(1)}" text-anchor="start" font-family="IBM Plex Mono, monospace" font-size="9" fill="#4a5a66">Shoe</text>
+        <text x="74" y="${(yToc + 3).toFixed(1)}" text-anchor="end" font-family="IBM Plex Mono, monospace" font-size="9" fill="${pal.tealText}">TOC ${A.fmt(A.toDisp.len(c.tocMdFt), 0)}</text>
+        <line x1="228" y1="${yShoe.toFixed(1)}" x2="258" y2="${yShoe.toFixed(1)}" stroke="${pal.axis}" stroke-width="1"/>
+        <text x="262" y="${(yShoe + 3).toFixed(1)}" text-anchor="start" font-family="IBM Plex Mono, monospace" font-size="9" fill="${pal.axis}">Shoe</text>
         <line x1="78" y1="${yTail.toFixed(1)}" x2="116" y2="${yTail.toFixed(1)}" stroke="#b2630e" stroke-width="1" stroke-dasharray="2 2"/>
         <text x="74" y="${(yTail + 3).toFixed(1)}" text-anchor="end" font-family="IBM Plex Mono, monospace" font-size="9" fill="#b2630e">Tail ${A.fmt(A.toDisp.len(r.tailTopMdFt), 0)}</text>
-        <text x="170" y="${H - 8}" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="9.5" font-weight="600" fill="#13202a">TD ${A.fmt(A.toDisp.len(c.mdFt), 0)} ${A.unitLabel.len()}</text>
-        <text x="170" y="${((topY + yFc) / 2).toFixed(1)}" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="8.5" fill="#4a5a66">Mud</text>
+        <text x="170" y="${H - 8}" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="9.5" font-weight="600" fill="${pal.ink}">TD ${A.fmt(A.toDisp.len(c.mdFt), 0)} ${A.unitLabel.len()}</text>
+        <text x="170" y="${((topY + yFc) / 2).toFixed(1)}" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="8.5" fill="${pal.axis}">Mud</text>
       </svg>
     `;
   }
@@ -567,7 +582,7 @@
         series.push({ name: P.VLP_MODELS[x.vlpModel], points: r.vlpCurve.map((p) => ({ x: rDisp(p.rate), y: A.toDisp.press(p.pwfPsia) })), color: vlpColors[x.vlpModel], width: 2.3, dash: '5 3' });
       }
       const marker = r.nodalRate !== null
-        ? { x: rDisp(r.nodalRate), y: A.toDisp.press(r.nodalPwfPsia), color: '#13202a', label: `Nodal ${A.fmt(rDisp(r.nodalRate), 0)}` }
+        ? { x: rDisp(r.nodalRate), y: A.toDisp.press(r.nodalPwfPsia), color: A.svgPalette().ink, label: `Nodal ${A.fmt(rDisp(r.nodalRate), 0)}` }
         : { x: rDisp(r.operatingRate), y: A.toDisp.press(x.pwfTarget), color: '#0b5d6b', label: `q = ${A.fmt(rDisp(r.operatingRate), 0)}` };
 
       const chart = A.renderLineChart({
@@ -826,6 +841,31 @@
         else if (tool === 'tubing') renderTubing(ws, A);
         else if (tool === 'separator') renderSeparator(ws, A);
       }
+    },
+    getToolState(tool) {
+      const k = DP_TOOL_KEY[tool];
+      return k ? cloneDp(dpState[k]) : null;
+    },
+    setToolState(tool, data) {
+      const k = DP_TOOL_KEY[tool];
+      if (!k || !data) return false;
+      dpState[k] = cloneDp(data);
+      return true;
+    },
+    resetTool(tool) {
+      const k = DP_TOOL_KEY[tool];
+      if (!k || !DEFAULT_DP_SNAPSHOT[k]) return false;
+      dpState[k] = cloneDp(DEFAULT_DP_SNAPSHOT[k]);
+      return true;
+    },
+    getAllState() {
+      return cloneDp(dpState);
+    },
+    setAllState(snap) {
+      if (!snap) return;
+      Object.keys(DEFAULT_DP_SNAPSHOT).forEach((k) => {
+        if (snap[k]) dpState[k] = cloneDp(snap[k]);
+      });
     },
   };
 })();

@@ -23,8 +23,8 @@
           </svg>
         </span>
         <span class="brand-text">
-          <span class="brand-name">Oil &amp; Gas Technical Calculator</span>
-          <span class="brand-sub">v0.4 · Reservoir · Drilling · Production</span>
+          <span class="brand-name">Oil &amp; Gas Technical Calculator <span class="brand-badge">PRO</span></span>
+          <span class="brand-sub">v1.0 · Reservoir · Drilling · Production</span>
         </span>
       </a>
 
@@ -35,6 +35,10 @@
       </nav>
 
       <div class="header-controls">
+        <button id="btn-theme-toggle" class="icon-btn" type="button" title="Toggle Dark Workstation / Light Mode" aria-label="Toggle theme">
+          <span id="theme-icon" aria-hidden="true">☾</span>
+          <span class="theme-label">Dark</span>
+        </button>
         <div class="unit-toggle" role="group" aria-label="Unit system">
           <button id="unit-field" class="unit-btn active" type="button" data-unit="field">Oilfield</button>
           <button id="unit-si" class="unit-btn" type="button" data-unit="si">SI / Metric</button>
@@ -50,6 +54,18 @@
   </header>
 
   <main class="app-shell">
+    <section id="print-report-header" class="print-only-header" aria-hidden="true"></section>
+
+    <div class="study-bar" aria-label="Study metadata and workspace actions">
+      <div class="study-meta" id="study-meta-bar"></div>
+      <div class="study-actions">
+        <button id="btn-cases" class="btn btn-sm" type="button" title="Save, load, or export project cases">Cases <span id="cases-count" class="count-pill">0</span></button>
+        <button id="btn-equations" class="btn btn-sm" type="button" title="View governing equations and SPE/API standards">Equations &amp; Refs</button>
+        <button id="btn-print" class="btn btn-sm" type="button" title="Print or save engineering calculation sheet as PDF">Print / PDF</button>
+        <button id="btn-reset-tool" class="btn btn-sm" type="button" title="Restore calibrated defaults for current module">Reset</button>
+      </div>
+    </div>
+
     <div class="page-intro">
       <div>
         <h1 id="page-title" class="page-title">Reservoir Engineering Calculators</h1>
@@ -62,9 +78,18 @@
   </main>
 
   <footer class="site-footer">
-    <span>Built by <strong>Vinod Kumar Madem</strong> · Petroleum Engineering Portfolio</span>
-    <span>MIT License · <a href="https://github.com/VinodPetEngg567/VinodISM567" target="_blank" rel="noopener noreferrer">VinodPetEngg567/VinodISM567</a></span>
+    <span>Built by <strong>Vinod Kumar Madem</strong> · Petroleum Engineering Suite</span>
+    <span>SPE / API Validated · MIT License · <a href="https://github.com/VinodPetEngg567/VinodISM567" target="_blank" rel="noopener noreferrer">VinodPetEngg567/VinodISM567</a></span>
   </footer>
+
+  <div id="drawer-backdrop" class="drawer-backdrop" hidden></div>
+  <aside id="workspace-drawer" class="workspace-drawer" role="dialog" aria-modal="true" aria-labelledby="drawer-title" hidden>
+    <div class="drawer-header">
+      <h2 id="drawer-title" class="drawer-title">Workspace</h2>
+      <button id="drawer-close" class="drawer-close" type="button" aria-label="Close panel">×</button>
+    </div>
+    <div id="drawer-body" class="drawer-body"></div>
+  </aside>
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
   <div id="chart-tooltip" class="chart-tooltip" role="tooltip" aria-hidden="true"></div>
@@ -77,5 +102,6 @@
   <script src="production.js"></script>
   <script src="app.js"></script>
   <script src="app_dp.js"></script>
+  <script src="workspace.js"></script>
 </body>
 </html>

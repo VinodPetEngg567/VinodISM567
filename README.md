@@ -5,7 +5,7 @@
 ![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-blue.svg)
 ![Dual Units](https://img.shields.io/badge/Units-Oilfield%20%7C%20SI-1b7a54.svg)
 
-A dual-unit (**Oilfield** & **SI / Metric**) petroleum engineering calculator suite spanning **Reservoir**, **Drilling**, and **Production** engineering — backed by unit-tested Python modules (`petrocalc`) and an interactive web app (`docs/`) live on GitHub Pages with interactive hover readouts and one-click **PNG / JPEG / Excel (`.xlsx`)** export on every plot.
+A dual-unit (**Oilfield** & **SI / Metric**) commercial-grade petroleum engineering suite spanning **Reservoir**, **Drilling**, and **Production** engineering — featuring **Light & Dark Workstation themes**, **Study Metadata & Saved Cases (`.json` Project Export/Import)**, an **Equations & Standards Reference drawer**, **Print / PDF Calculation Sheets**, interactive hover readouts, and one-click **PNG / JPEG / Excel (`.xlsx`)** export on every plot, backed by unit-tested Python modules (`petrocalc`).
 
 > **Live Web App:** https://vinodpetengg567.github.io/VinodISM567/
 
