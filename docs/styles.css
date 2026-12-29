@@ -1,74 +1,74 @@
 /* ── Oil & Gas Technical Calculator Design System ────────────── */
 :root {
-  --bg-canvas: #f6f5f0;
-  --bg-surface: #ffffff;
-  --bg-subtle: #efede6;
-  --bg-input: #faf9f6;
+  --bg-canvas: #f3efe7;
+  --bg-surface: #fdfcf9;
+  --bg-subtle: #eae4d8;
+  --bg-input: #f9f7f2;
 
-  --border: #ddd9cf;
-  --border-strong: #c2bdb0;
+  --border: #dcd5c7;
+  --border-strong: #c2b9a7;
 
-  --text-primary: #13202a;
-  --text-secondary: #4a5a66;
-  --text-muted: #6f7e89;
+  --text-primary: #1c262e;
+  --text-secondary: #4c5a65;
+  --text-muted: #74808a;
 
-  --accent: #0b5d6b;
-  --accent-hover: #084853;
-  --accent-soft: #e6f2f4;
+  --accent: #1d5a6d;
+  --accent-hover: #154554;
+  --accent-soft: #e8f0f2;
 
-  --oil: #b2630e;
-  --oil-soft: #fdf2e6;
-  --gas: #1b7a54;
-  --gas-soft: #e8f5ef;
-  --water: #2563a6;
+  --oil: #9c5319;
+  --oil-soft: #f8efe5;
+  --gas: #25694b;
+  --gas-soft: #e9f2ed;
+  --water: #2c5f94;
   --compaction: #6b7280;
-  --danger: #b42318;
-  --danger-soft: #fef3f2;
-  --warn: #9a5b08;
-  --warn-soft: #fef7e6;
+  --danger: #a82820;
+  --danger-soft: #fbf0ef;
+  --warn: #8f5710;
+  --warn-soft: #faf3e4;
 
   --font-sans: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
 
-  --radius-sm: 6px;
-  --radius-md: 10px;
-  --radius-lg: 14px;
-  --shadow-xs: 0 1px 2px rgba(19, 32, 42, 0.04);
-  --shadow-sm: 0 2px 8px rgba(19, 32, 42, 0.05);
-  --transition: 150ms cubic-bezier(0.2, 0.7, 0.2, 1);
-  --container-max: 1400px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --shadow-xs: 0 1px 2px rgba(28, 38, 46, 0.03);
+  --shadow-sm: 0 1px 4px rgba(28, 38, 46, 0.04);
+  --transition: 140ms ease;
+  --container-max: 1360px;
 }
 
 html[data-theme="dark"] {
-  --bg-canvas: #0b1218;
-  --bg-surface: #121d27;
-  --bg-subtle: #182531;
-  --bg-input: #0e1820;
+  --bg-canvas: #0f171e;
+  --bg-surface: #16212b;
+  --bg-subtle: #1c2935;
+  --bg-input: #121c25;
 
-  --border: #233443;
-  --border-strong: #32495d;
+  --border: #263645;
+  --border-strong: #364b5e;
 
-  --text-primary: #e8eff5;
-  --text-secondary: #a8b7c4;
-  --text-muted: #7e92a3;
+  --text-primary: #e6ecf2;
+  --text-secondary: #a6b4c0;
+  --text-muted: #7b8c9b;
 
-  --accent: #22a3b4;
-  --accent-hover: #2eb8cb;
-  --accent-soft: #10323a;
+  --accent: #3a9ab0;
+  --accent-hover: #4ab0c7;
+  --accent-soft: #15313a;
 
-  --oil: #e59337;
-  --oil-soft: #2b2013;
-  --gas: #34b27b;
-  --gas-soft: #102a1f;
-  --water: #5ca0e8;
+  --oil: #d9883b;
+  --oil-soft: #2a2016;
+  --gas: #3aa374;
+  --gas-soft: #142b21;
+  --water: #639edb;
   --compaction: #9ca3af;
-  --danger: #f87171;
-  --danger-soft: #311516;
-  --warn: #f5b942;
-  --warn-soft: #2c2210;
+  --danger: #e8726b;
+  --danger-soft: #2d1818;
+  --warn: #e0ac48;
+  --warn-soft: #2a2214;
 
-  --shadow-xs: 0 1px 3px rgba(0, 0, 0, 0.35);
-  --shadow-sm: 0 4px 14px rgba(0, 0, 0, 0.42);
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.25);
+  --shadow-sm: 0 2px 6px rgba(0, 0, 0, 0.3);
 }
 
 *, *::before, *::after {
@@ -81,10 +81,9 @@ html, body {
   background: var(--bg-canvas);
   color: var(--text-primary);
   font-family: var(--font-sans);
-  font-size: 14.5px;
+  font-size: 14px;
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
-  transition: background-color 180ms ease, color 180ms ease;
 }
 
 button, input, select, textarea {
@@ -103,14 +102,13 @@ button, input, select, textarea {
   position: sticky;
   top: 0;
   z-index: 40;
-  backdrop-filter: blur(8px);
 }
 
 .header-inner {
   max-width: var(--container-max);
   margin: 0 auto;
   padding: 0 24px;
-  height: 58px;
+  height: 54px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -127,14 +125,14 @@ button, input, select, textarea {
 }
 
 .brand-mark {
-  width: 30px;
-  height: 30px;
+  width: 28px;
+  height: 28px;
   border-radius: var(--radius-sm);
-  background: #13202a;
+  background: #1c262e;
   display: grid;
   place-items: center;
-  color: #ffffff;
-  border: 1px solid rgba(77, 208, 225, 0.25);
+  color: #f3efe7;
+  border: 1px solid var(--border-strong);
 }
 
 .brand-text {
@@ -145,24 +143,9 @@ button, input, select, textarea {
 
 .brand-name {
   font-weight: 600;
-  font-size: 14.5px;
-  letter-spacing: -0.02em;
+  font-size: 14px;
+  letter-spacing: -0.015em;
   white-space: nowrap;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.brand-badge {
-  font-family: var(--font-mono);
-  font-size: 9.5px;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  padding: 1px 5px;
-  border-radius: 4px;
-  background: var(--accent-soft);
-  color: var(--accent);
-  border: 1px solid rgba(11, 93, 107, 0.28);
 }
 
 .brand-sub {
@@ -294,61 +277,61 @@ button, input, select, textarea {
   color: var(--text-primary);
 }
 
-/* ── Main Container, Study Bar & Tool Tabs ────────────────────── */
+/* ── Main Container, Inline Study Info & Tool Tabs ────────────── */
 .app-shell {
   max-width: var(--container-max);
   margin: 0 auto;
-  padding: 16px 24px 48px;
+  padding: 18px 24px 48px;
 }
 
-.study-bar {
+.page-intro {
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 10px 16px;
-  padding: 8px 14px;
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-xs);
-  margin-bottom: 16px;
+  gap: 12px 20px;
+  margin-bottom: 14px;
+}
+
+.intro-left {
+  min-width: 0;
 }
 
 .study-meta {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px 14px;
+  gap: 6px;
+  margin-top: 6px;
   font-size: 12px;
-}
-
-.study-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
   color: var(--text-secondary);
-  cursor: pointer;
-  padding: 2px 6px;
-  border-radius: 4px;
-  transition: background var(--transition);
 }
 
-.study-chip:hover {
-  background: var(--bg-subtle);
-}
-
-.study-chip-k {
-  font-family: var(--font-mono);
-  font-size: 10px;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
+.meta-k {
   color: var(--text-muted);
 }
 
-.study-chip-v {
-  font-weight: 600;
-  color: var(--text-primary);
+.meta-sep {
+  color: var(--border-strong);
+  user-select: none;
+}
+
+.meta-edit-btn {
+  appearance: none;
+  border: none;
+  background: transparent;
+  padding: 0 4px;
+  margin-left: 2px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--accent);
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.meta-edit-btn:hover {
+  color: var(--accent-hover);
 }
 
 .study-actions {
@@ -358,35 +341,11 @@ button, input, select, textarea {
   gap: 6px;
 }
 
-.count-pill {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 17px;
-  height: 17px;
-  padding: 0 4px;
-  border-radius: 999px;
-  background: var(--accent-soft);
-  color: var(--accent);
-  font-family: var(--font-mono);
-  font-size: 10px;
-  font-weight: 600;
-}
-
-.page-intro {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 12px;
-  margin-bottom: 12px;
-}
-
 .page-title {
   margin: 0;
-  font-size: 21px;
+  font-size: 20px;
   font-weight: 600;
-  letter-spacing: -0.025em;
+  letter-spacing: -0.02em;
 }
 
 .page-desc {
@@ -605,27 +564,21 @@ button, input, select, textarea {
 .kpi-card {
   background: var(--bg-surface);
   border: 1px solid var(--border);
-  border-top: 3px solid var(--border-strong);
+  border-top: 2px solid var(--border-strong);
   border-radius: var(--radius-md);
   padding: 12px 15px;
   box-shadow: var(--shadow-xs);
 }
 
 .kpi-card.primary {
-  background: var(--accent-soft);
-  border-color: rgba(11, 93, 107, 0.25);
   border-top-color: var(--accent);
 }
 
 .kpi-card.oil {
-  background: var(--oil-soft);
-  border-color: rgba(178, 99, 14, 0.25);
   border-top-color: var(--oil);
 }
 
 .kpi-card.gas {
-  background: var(--gas-soft);
-  border-color: rgba(27, 122, 84, 0.25);
   border-top-color: var(--gas);
 }
 
@@ -1593,7 +1546,9 @@ html[data-theme="dark"] .toast {
     font-size: 11pt;
   }
   .site-header,
-  .study-bar,
+  .study-actions,
+  .meta-edit-btn,
+  .study-meta,
   .tool-tabs,
   .preset-select,
   .chart-export-bar,

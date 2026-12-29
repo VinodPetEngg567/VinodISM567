@@ -293,16 +293,21 @@
         clone.querySelectorAll('.chart-hover').forEach((n) => n.remove());
         // Always normalize dark workstation palette to clean white-paper print palette on exported PNG/JPG
         const darkToLight = {
-          '#0f1922': '#fcfbf8',
-          '#111d27': '#fcfbf8',
-          '#1e2e3d': '#e9e6de',
-          '#26394a': '#ddd9cf',
-          '#94a7b7': '#6f7e89',
-          '#c5d2dc': '#4a5a66',
-          '#e8eff5': '#13202a',
-          '#1b2a36': '#eef3f7',
+          '#121c25': '#faf8f2',
+          '#0f1922': '#faf8f2',
+          '#1d2b38': '#ebe6da',
+          '#1e2e3d': '#ebe6da',
+          '#263645': '#dcd5c7',
+          '#26394a': '#dcd5c7',
+          '#899aa8': '#74808a',
+          '#94a7b7': '#74808a',
+          '#b7c5d1': '#4c5a65',
+          '#c5d2dc': '#4c5a65',
+          '#e6ecf2': '#1c262e',
+          '#e8eff5': '#1c262e',
+          '#1a2733': '#eef2f5',
           '#243442': '#d6dce0',
-          '#202b33': '#e5e0d4',
+          '#1f2a33': '#e6dfd1',
         };
         clone.querySelectorAll('*').forEach((el) => {
           ['fill', 'stroke'].forEach((attr) => {

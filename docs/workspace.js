@@ -167,6 +167,9 @@
     updateCaseCount();
   }
 
+  const MOON_SVG = '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 10.2A5.8 5.8 0 0 1 5.8 2.5a5.8 5.8 0 1 0 7.7 7.7Z"/></svg>';
+  const SUN_SVG = '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="8" cy="8" r="3"/><path d="M8 1.5v1.5M8 13v1.5M1.5 8H3M13 8h1.5M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M12.6 3.4l-1.1 1.1M4.5 11.5l-1.1 1.1"/></svg>';
+
   function applyTheme(theme, reRender = false) {
     const t = theme === 'dark' ? 'dark' : 'light';
     document.documentElement.dataset.theme = t;
@@ -175,8 +178,8 @@
     if (btn) {
       const icon = document.getElementById('theme-icon');
       const lbl = btn.querySelector('.theme-label');
-      if (icon) icon.textContent = t === 'dark' ? '☀' : '☾';
-      if (lbl) lbl.textContent = t === 'dark' ? 'Light' : 'Dark';
+      if (icon) icon.innerHTML = t === 'dark' ? SUN_SVG : MOON_SVG;
+      if (lbl) lbl.textContent = t === 'dark' ? 'Dawn' : 'Dark';
     }
     if (reRender && window.PetroApp && window.PetroApp.render) {
       window.PetroApp.render();
@@ -202,10 +205,12 @@
     if (!bar || !A) return;
     const esc = A.escapeHtml;
     bar.innerHTML = `
-      <span class="study-chip" data-open-meta title="Click to edit Field / Well / Engineer metadata"><span class="study-chip-k">Field</span><span class="study-chip-v">${esc(studyMeta.field)}</span></span>
-      <span class="study-chip" data-open-meta title="Click to edit Field / Well / Engineer metadata"><span class="study-chip-k">Well</span><span class="study-chip-v">${esc(studyMeta.well)}</span></span>
-      <span class="study-chip" data-open-meta title="Click to edit Field / Well / Engineer metadata"><span class="study-chip-k">Eng</span><span class="study-chip-v">${esc(studyMeta.engineer)}</span></span>
-      <span class="study-chip" data-open-meta title="Click to edit Study Info"><span class="study-chip-k">Study</span><span class="study-chip-v">${esc(studyMeta.company)}</span></span>
+      <span><span class="meta-k">Field:</span> <strong>${esc(studyMeta.field)}</strong></span>
+      <span class="meta-sep">·</span>
+      <span><span class="meta-k">Well:</span> <strong>${esc(studyMeta.well)}</strong></span>
+      <span class="meta-sep">·</span>
+      <span><span class="meta-k">Engineer:</span> ${esc(studyMeta.engineer)}</span>
+      <button class="meta-edit-btn" type="button" data-open-meta>Edit</button>
     `;
     bar.querySelectorAll('[data-open-meta]').forEach((el) => {
       el.addEventListener('click', openMetaDrawer);
