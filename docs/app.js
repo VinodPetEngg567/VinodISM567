@@ -1337,28 +1337,92 @@
     });
   }
 
+  const DISCIPLINES = {
+    reservoir: {
+      title: 'Reservoir Engineering Calculators',
+      desc: 'Verified against standard SPE correlations and mirrored by unit-tested Python modules in <code>petrocalc/reservoir</code>.',
+      tabs: [
+        { id: 'volumetrics', label: 'Volumetrics (OOIP / OGIP)' },
+        { id: 'pvt', label: 'PVT Analysis' },
+        { id: 'dca', label: 'Arps Decline Curve' },
+        { id: 'wellbore', label: 'Near-Wellbore Flow Model' },
+        { id: 'general', label: 'MDT & General Calculations' },
+      ],
+    },
+    drilling: {
+      title: 'Drilling Engineering Calculators',
+      desc: 'Hydraulics/ECD, Well Control Kill Sheet, Mud Weight Mixing, and Directional Survey (Minimum Curvature) mirrored in <code>petrocalc/drilling</code>.',
+      tabs: [
+        { id: 'hydraulics', label: 'Hydraulics & ECD' },
+        { id: 'well-control', label: 'Well Control / Kill Sheet' },
+        { id: 'mud-mixing', label: 'Mud Weight & Mixing' },
+        { id: 'directional', label: 'Directional Survey' },
+      ],
+    },
+    production: {
+      title: 'Production Engineering Calculators',
+      desc: 'Vogel/Composite/Fetkovich IPR & Nodal Analysis, Choke Flow, Tubing Gradient, and API 12J Separator Sizing mirrored in <code>petrocalc/production</code>.',
+      tabs: [
+        { id: 'ipr', label: 'IPR & Nodal Analysis' },
+        { id: 'choke', label: 'Choke Flow' },
+        { id: 'tubing', label: 'Production & Tubing Gradient' },
+        { id: 'separator', label: 'Two-Phase Separator Sizing' },
+      ],
+    },
+  };
+
+  state.disc = 'reservoir';
+
+  function renderTabs() {
+    const meta = DISCIPLINES[state.disc];
+    const titleEl = document.getElementById('page-title');
+    const descEl = document.getElementById('page-desc');
+    if (titleEl) titleEl.textContent = meta.title;
+    if (descEl) descEl.innerHTML = meta.desc;
+
+    const nav = document.getElementById('tool-tabs');
+    if (!nav) return;
+    nav.innerHTML = meta.tabs.map((t) => {
+      const active = t.id === state.tool;
+      return `<button id="tab-${t.id}" class="tool-tab ${active ? 'active' : ''}" role="tab" aria-selected="${active}" data-tool="${t.id}">${escapeHtml(t.label)}</button>`;
+    }).join('');
+    nav.querySelectorAll('.tool-tab').forEach((tab) => {
+      tab.addEventListener('click', () => {
+        state.tool = tab.dataset.tool;
+        history.replaceState(null, '', `#${state.disc}/${state.tool}`);
+        render();
+      });
+    });
+  }
+
   function render() {
-    document.querySelectorAll('.tool-tab').forEach((tab) => {
-      const active = tab.dataset.tool === state.tool;
-      tab.classList.toggle('active', active);
-      tab.setAttribute('aria-selected', String(active));
+    document.querySelectorAll('.discipline-btn').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.disc === state.disc);
     });
     document.querySelectorAll('.unit-btn').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.unit === state.unit);
     });
+    renderTabs();
 
     const ws = document.getElementById('workspace');
-    if (state.tool === 'volumetrics') renderVolumetrics(ws);
-    else if (state.tool === 'pvt') renderPvt(ws);
-    else if (state.tool === 'dca') renderDca(ws);
-    else if (state.tool === 'wellbore') renderWellbore(ws);
-    else if (state.tool === 'general') renderGeneral(ws);
+    if (state.disc === 'reservoir') {
+      if (state.tool === 'volumetrics') renderVolumetrics(ws);
+      else if (state.tool === 'pvt') renderPvt(ws);
+      else if (state.tool === 'dca') renderDca(ws);
+      else if (state.tool === 'wellbore') renderWellbore(ws);
+      else if (state.tool === 'general') renderGeneral(ws);
+    } else if (window.PetroDP) {
+      window.PetroDP.render(state.disc, state.tool, ws);
+    }
   }
 
-  document.querySelectorAll('.tool-tab').forEach((tab) => {
-    tab.addEventListener('click', () => {
-      state.tool = tab.dataset.tool;
-      history.replaceState(null, '', `#${state.tool}`);
+  document.querySelectorAll('.discipline-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const next = btn.dataset.disc;
+      if (!next || !DISCIPLINES[next] || next === state.disc) return;
+      state.disc = next;
+      state.tool = DISCIPLINES[next].tabs[0].id;
+      history.replaceState(null, '', `#${state.disc}/${state.tool}`);
       render();
     });
   });
@@ -1373,7 +1437,27 @@
     });
   });
 
-  const initialHash = location.hash.replace('#', '');
-  if (['volumetrics', 'pvt', 'dca', 'wellbore', 'general'].includes(initialHash)) state.tool = initialHash;
-  render();
+  window.PetroApp = {
+    state, U, isSI, unitLabel, toDisp, fromDisp,
+    fmt, fmtInput, escapeHtml, showToast, downloadCsv, copySummary,
+    renderLineChart, fieldHtml, bindNum, render,
+  };
+
+  function boot() {
+    const rawHash = location.hash.replace('#', '');
+    if (rawHash.includes('/')) {
+      const [d, t] = rawHash.split('/');
+      if (DISCIPLINES[d] && DISCIPLINES[d].tabs.some((x) => x.id === t)) {
+        state.disc = d;
+        state.tool = t;
+      }
+    } else if (DISCIPLINES.reservoir.tabs.some((x) => x.id === rawHash)) {
+      state.disc = 'reservoir';
+      state.tool = rawHash;
+    }
+    render();
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
+  else setTimeout(boot, 0);
 })();

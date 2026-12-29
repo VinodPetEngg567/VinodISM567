@@ -5,22 +5,32 @@
 ![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-blue.svg)
 ![Dual Units](https://img.shields.io/badge/Units-Oilfield%20%7C%20SI-1b7a54.svg)
 
-A dual-unit (**Oilfield** & **SI / Metric**) petroleum engineering calculator suite built with **verified Python modules (`petrocalc`)** and an **interactive web app (`docs/`)** hosted on GitHub Pages.
+A dual-unit (**Oilfield** & **SI / Metric**) petroleum engineering calculator suite spanning **Reservoir**, **Drilling**, and **Production** engineering — backed by unit-tested Python modules (`petrocalc`) and an interactive web app (`docs/`) live on GitHub Pages.
 
 > **Live Web App:** https://vinodpetengg567.github.io/VinodISM567/
 
 ---
 
-## Calculators & Roadmap
+## Disciplines & Calculators
 
-- [x] **Phase 1 — Reservoir Engineering** (`petrocalc/reservoir/` + Web UI)
-  - **Volumetrics (OOIP / OGIP)** — STOIIP, OGIP, recovery factor, EUR & ±% tornado sensitivity
-  - **PVT Analysis (6 Fluid Types)** — Dry Gas, Wet Gas, Retrograde Gas Condensate (with indicative CVD liquid dropout curve & dew-point margin), Black Oil, Volatile Oil, and Near-Critical Oil using Sutton, Wichert-Aziz, DAK Z-factor, Lee-Gonzalez-Eakin viscosity, Standing, Beggs-Robinson & Vasquez-Beggs correlations
-  - **Arps Decline Curve Analysis** — Exponential, Harmonic, Hyperbolic, and Modified Hyperbolic (`Dmin` tail) with log-rate toggle & CSV export
-  - **Near-Wellbore Flow Model** — **Transient (`-Ei(-u)`)**, **Pseudo-Steady-State**, and **Steady-State** inflow for Oil & Dry Gas with **Hawkins (1956) skin formula** (`s = (k/ks - 1)·ln(rs/rw)`), radius of investigation, and composite skin-zone pressure profile
-  - **MDT & General Calculations** — Multi-zone MDT gradient regression & GOC/OWC/GWC contact detection with **Excel (`.xlsx`/`.xls`) & CSV upload**, plus general PVT & field tools (API↔SG, gas gravity/MW, hydrostatic gradient, geothermal gradient, McCain fluid screening)
-- [ ] **Phase 2 — Drilling Engineering** (`petrocalc/drilling/` — planned)
-- [ ] **Phase 3 — Production Engineering** (`petrocalc/production/` — planned)
+### 1. Reservoir Engineering (`petrocalc/reservoir/`)
+- **Volumetrics (OOIP / OGIP)** — STOIIP, OGIP, recovery factor, EUR & ±% tornado sensitivity
+- **PVT Analysis (6 Fluid Types)** — Dry Gas, Wet Gas, Retrograde Gas Condensate (dew-point margin & CVD dropout curve), Black Oil, Volatile Oil, and Near-Critical Oil
+- **Arps Decline Curve Analysis** — Exponential, Harmonic, Hyperbolic, and Modified Hyperbolic (`Dmin` tail) with log-rate toggle & CSV export
+- **Near-Wellbore Flow Model** — Transient (`-Ei(-u)`), Pseudo-Steady-State & Steady-State inflow for Oil & Dry Gas with **Hawkins (1956) skin formula** & composite skin-zone pressure profile
+- **MDT & General Calculations** — Multi-zone MDT gradient regression & GOC/OWC/GWC contact detection with **Excel (`.xlsx`/`.xls`) & CSV upload**, plus API↔SG, gas gravity/MW, hydrostatic gradient, geothermal gradient & McCain fluid screening
+
+### 2. Drilling Engineering (`petrocalc/drilling/`)
+- **Hydraulics & ECD** — Hydrostatic pressure, annular velocity, Bingham Plastic APL (API RP 13D slot), ECD, and TVD vs. Pore/Hydrostatic/ECD/Frac pressure window
+- **Well Control / Kill Sheet** — Pore pressure, KMW, MAASP, ICP/FCP, strokes to bit & Wait-and-Weight drillpipe step-down schedule
+- **Mud Weight & Mixing** — Barite (`4.20 SG`) & Hematite (`5.05 SG`) weighting-up, water/brine dilution, and two-mud blending
+- **Directional Survey** — API Minimum Curvature Method (TVD, North, East, Closure, Closure Azimuth, DLS °/100ft) with vertical section trajectory chart & CSV export
+
+### 3. Production Engineering (`petrocalc/production/`)
+- **IPR & Nodal Analysis** — Vogel (saturated), Composite (Darcy + Vogel), and Fetkovich Gas backpressure IPR with tubing intake VLP nodal intersection
+- **Choke Flow** — Critical multiphase choke solver (`Rate`, `WHP`, or `Choke Size`) comparing **Gilbert (1954)**, **Ros (1960)**, **Baxendell (1957)**, and **Achong (1961)**
+- **Production & Tubing Gradient** — Water Cut, WOR, GOR, GLR, BOE/d, mixture gradient, Darcy-Weisbach friction & tubing pressure traverse
+- **Two-Phase Separator Sizing (API 12J)** — Horizontal & vertical Souders-Brown gas velocity + liquid retention sizing with standard 6-inch ID recommendations
 
 ---
 
@@ -31,8 +41,6 @@ pip install -e ".[dev]"
 python -m pytest -v
 python scripts/verify_parity.py
 ```
-
-`scripts/verify_parity.py` executes both Python (`petrocalc`) and JavaScript (`docs/calculators.js`) across every active module and confirms numerical parity.
 
 ## Author & License
 

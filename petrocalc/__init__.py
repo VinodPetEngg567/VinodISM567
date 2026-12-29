@@ -13,5 +13,5 @@ support and zero third-party runtime dependencies:
 - ``petrocalc.reservoir.general_pvt``: API/SG, gas gravity, hydrostatic & geothermal utilities
 """
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 __all__ = ["__version__", "units", "reservoir"]

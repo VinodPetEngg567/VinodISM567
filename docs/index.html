@@ -3,9 +3,9 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Oil &amp; Gas Technical Calculator — Reservoir Engineering, PVT, Near-Wellbore &amp; MDT</title>
+  <title>Oil &amp; Gas Technical Calculator — Reservoir, Drilling &amp; Production</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%2313202a'/%3E%3Cpath d='M2 12C5 12 5.5 4.5 9 4.5C11.5 4.5 12.2 8 14 8' fill='none' stroke='%23fff' stroke-width='1.8' stroke-linecap='round'/%3E%3Ccircle cx='9' cy='4.5' r='1.8' fill='%234dd0e1'/%3E%3C/svg%3E" />
-  <meta name="description" content="Interactive oil and gas engineering calculators with dual Oilfield and SI units: Volumetric OOIP/OGIP, 6-fluid PVT Analysis, Arps decline curve analysis, Near-Wellbore Flow Model with Hawkins skin, and MDT / General PVT calculations with Excel upload." />
+  <meta name="description" content="Interactive Oil & Gas Technical Calculator with dual Oilfield and SI units covering Reservoir Engineering, Drilling Engineering (Hydraulics/ECD, Well Control Kill Sheet, Mud Mixing, Directional Survey), and Production Engineering (IPR/Nodal, Choke Flow, Tubing Gradient, API 12J Separator Sizing)." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
@@ -14,7 +14,7 @@
 <body>
   <header class="site-header">
     <div class="header-inner">
-      <a class="brand" href="#volumetrics" aria-label="Oil & Gas Technical Calculator Home">
+      <a class="brand" href="#reservoir/volumetrics" aria-label="Oil & Gas Technical Calculator Home">
         <span class="brand-mark" aria-hidden="true">
           <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
             <path d="M2 12.5C5 12.5 5.5 4.5 9 4.5C11.5 4.5 12.2 8 14 8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
@@ -24,14 +24,14 @@
         </span>
         <span class="brand-text">
           <span class="brand-name">Oil &amp; Gas Technical Calculator</span>
-          <span class="brand-sub">v0.2 · dual-unit suite</span>
+          <span class="brand-sub">v0.3 · Reservoir · Drilling · Production</span>
         </span>
       </a>
 
       <nav class="discipline-nav" aria-label="Engineering disciplines">
-        <button class="discipline-btn active" type="button">Reservoir</button>
-        <button class="discipline-btn" type="button" disabled title="Planned in Phase 2">Drilling <span class="phase-tag">P2</span></button>
-        <button class="discipline-btn" type="button" disabled title="Planned in Phase 3">Production <span class="phase-tag">P3</span></button>
+        <button id="disc-reservoir" class="discipline-btn active" type="button" data-disc="reservoir">Reservoir</button>
+        <button id="disc-drilling" class="discipline-btn" type="button" data-disc="drilling">Drilling</button>
+        <button id="disc-production" class="discipline-btn" type="button" data-disc="production">Production</button>
       </nav>
 
       <div class="header-controls">
@@ -52,19 +52,12 @@
   <main class="app-shell">
     <div class="page-intro">
       <div>
-        <h1 class="page-title">Reservoir Engineering Calculators</h1>
-        <p class="page-desc">Verified against standard SPE correlations and mirrored by unit-tested Python modules in <code>petrocalc/reservoir</code>.</p>
+        <h1 id="page-title" class="page-title">Reservoir Engineering Calculators</h1>
+        <p id="page-desc" class="page-desc">Verified against standard SPE correlations and mirrored by unit-tested Python modules in <code>petrocalc/reservoir</code>.</p>
       </div>
     </div>
 
-    <nav class="tool-tabs" role="tablist" aria-label="Reservoir engineering calculators">
-      <button id="tab-volumetrics" class="tool-tab active" role="tab" aria-selected="true" data-tool="volumetrics">Volumetrics (OOIP / OGIP)</button>
-      <button id="tab-pvt" class="tool-tab" role="tab" aria-selected="false" data-tool="pvt">PVT Analysis</button>
-      <button id="tab-dca" class="tool-tab" role="tab" aria-selected="false" data-tool="dca">Arps Decline Curve</button>
-      <button id="tab-wellbore" class="tool-tab" role="tab" aria-selected="false" data-tool="wellbore">Near-Wellbore Flow Model</button>
-      <button id="tab-general" class="tool-tab" role="tab" aria-selected="false" data-tool="general">MDT &amp; General Calculations</button>
-    </nav>
-
+    <nav id="tool-tabs" class="tool-tabs" role="tablist" aria-label="Engineering calculators"></nav>
     <section id="workspace" aria-live="polite"></section>
   </main>
 
@@ -75,10 +68,12 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <!-- Optional SheetJS CDN for native .xlsx/.xls MDT upload (CSV works offline automatically) -->
   <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js" defer></script>
   <script src="units.js"></script>
   <script src="calculators.js"></script>
+  <script src="drilling.js"></script>
+  <script src="production.js"></script>
   <script src="app.js"></script>
+  <script src="app_dp.js"></script>
 </body>
 </html>
