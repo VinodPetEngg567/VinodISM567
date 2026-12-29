@@ -909,8 +909,45 @@ button, input, select, textarea {
   transition: opacity var(--transition);
 }
 
-.tornado-row:hover .tornado-hit {
+.tornado-row:hover .tornado-hit,
+.spearman-row:hover .tornado-hit {
   fill: rgba(11, 93, 107, 0.06);
+}
+
+.spearman-row {
+  cursor: pointer;
+}
+
+.mc-corr-box {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.mc-corr-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.mc-corr-grid label {
+  font-size: 11px;
+  color: var(--text-secondary);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.mc-corr-grid input {
+  width: 100%;
+  padding: 5px 6px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg-input);
+  color: var(--text-primary);
 }
 
 .hist-bar-group {

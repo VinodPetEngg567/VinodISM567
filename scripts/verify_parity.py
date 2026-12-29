@@ -70,6 +70,16 @@ const out = {
     recoveryFactor: { dist: 'triangular', low: 0.65, mode: 0.78, high: 0.88 },
     iterations: 1500, seed: 7,
   }),
+  mcCorr: C.monteCarloOilVolumetrics({
+    areaAcres: { dist: 'lognormal', low: 450, mode: 640, high: 950 },
+    netPayFt: { dist: 'triangular', low: 25, mode: 35, high: 48 },
+    porosity: { dist: 'normal', low: 0.16, mode: 0.21, high: 0.26 },
+    sw: { dist: 'triangular', low: 0.18, mode: 0.24, high: 0.30 },
+    boRbStb: { dist: 'triangular', low: 1.20, mode: 1.28, high: 1.38 },
+    recoveryFactor: { dist: 'triangular', low: 0.25, mode: 0.35, high: 0.45 },
+    iterations: 1500, seed: 42,
+    correlations: { phi_sw: -0.55, phi_h: 0.35, a_h: 0.25 },
+  }),
   retro: C.analyzeGasFluid({ fluidType: 'retrograde_condensate', pressurePsia: 3200, temperatureF: 230, gasGravity: 0.73, cgrStbMmscf: 110, condensateApi: 50, dewPointPsia: 4100 }),
   blackOil: C.analyzeOilFluid({ fluidType: 'black_oil', pressurePsia: 3200, temperatureF: 185, api: 34, gasGravity: 0.72, rsInitialScfStb: 620 }),
   dcaMod: C.arpsDeclineAnalysis({ qi: 1200, diAnnual: 0.62, b: 1.0, qEcon: 25, tMaxYr: 25, dMinAnnual: 0.08 }),
@@ -135,6 +145,19 @@ def main() -> None:
         iterations=1500, seed=7,
     )
     check_close("MC Gas EUR P50", py_mc_gas["recoverable"]["p50"], js["mcGas"]["recoverable"]["p50"])
+    py_mc_corr = monte_carlo_oil_volumetrics(
+        {"dist": "lognormal", "low": 450, "mode": 640, "high": 950},
+        {"dist": "triangular", "low": 25, "mode": 35, "high": 48},
+        {"dist": "normal", "low": 0.16, "mode": 0.21, "high": 0.26},
+        {"dist": "triangular", "low": 0.18, "mode": 0.24, "high": 0.30},
+        {"dist": "triangular", "low": 1.20, "mode": 1.28, "high": 1.38},
+        {"dist": "triangular", "low": 0.25, "mode": 0.35, "high": 0.45},
+        iterations=1500, seed=42,
+        correlations={"phi_sw": -0.55, "phi_h": 0.35, "a_h": 0.25},
+    )
+    check_close("MC Lognorm+Copula P50", py_mc_corr["recoverable"]["p50"], js["mcCorr"]["recoverable"]["p50"])
+    check_close("MC Lognorm+Copula P10", py_mc_corr["recoverable"]["p10"], js["mcCorr"]["recoverable"]["p10"])
+    check_close("MC Spearman Top Rho", py_mc_corr["recoverable"]["sensitivity"][0]["rho"], js["mcCorr"]["recoverable"]["sensitivity"][0]["rho"])
     check_close("Retrograde dropout", analyze_gas_fluid("retrograde_condensate", 3200, 230, 0.73, cgr_stb_mmscf=110, condensate_api=50, dew_point_psia=4100)["max_dropout_pct"], js["retro"]["maxDropoutPct"])
     check_close("Black Oil Pb", analyze_oil_fluid("black_oil", 3200, 185, api=34, gas_gravity=0.72, rs_initial_scf_stb=620)["pb_psia"], js["blackOil"]["pbPsia"])
     check_close("Arps Mod Hyp EUR", arps_decline_analysis(1200, 0.62, 1.0, 25, 25, d_min_annual=0.08).eur, js["dcaMod"]["eur"])

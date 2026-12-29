@@ -787,6 +787,97 @@
     };
   }
 
+  const Z90 = 1.2815515655446004;
+
+  function erfApprox(x) {
+    const sign = x >= 0 ? 1.0 : -1.0;
+    const ax = Math.abs(x);
+    const t = 1.0 / (1.0 + 0.3275911 * ax);
+    const poly = ((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t;
+    return sign * (1.0 - poly * Math.exp(-ax * ax));
+  }
+
+  function normCdf(x) {
+    return 0.5 * (1.0 + erfApprox(x / Math.SQRT2));
+  }
+
+  function normPpf(pIn) {
+    const p = Math.min(1.0 - 1e-12, Math.max(1e-12, pIn));
+    const a = [-3.969683028665376e1, 2.209460984245205e2, -2.759285104469687e2,
+      1.383577518672690e2, -3.066479806614716e1, 2.506628277459239e0];
+    const b = [-5.447609879822406e1, 1.615858368580409e2, -1.556989798598866e2,
+      6.680131188771972e1, -1.328068155288572e1];
+    const c = [-7.784894002430293e-3, -3.223964580411365e-1, -2.400758277161838e0,
+      -2.549732539343734e0, 4.374664141464968e0, 2.938163982698783e0];
+    const d = [7.784695709041462e-3, 3.224671290700398e-1, 2.445134137142996e0,
+      3.754408661907416e0];
+    const pLow = 0.02425;
+    const pHigh = 1.0 - pLow;
+    if (p < pLow) {
+      const q = Math.sqrt(-2.0 * Math.log(p));
+      return (((((c[0] * q + c[1]) * q + c[2]) * q + c[3]) * q + c[4]) * q + c[5]) /
+        ((((d[0] * q + d[1]) * q + d[2]) * q + d[3]) * q + 1.0);
+    }
+    if (p <= pHigh) {
+      const q = p - 0.5;
+      const r = q * q;
+      return ((((((a[0] * r + a[1]) * r + a[2]) * r + a[3]) * r + a[4]) * r + a[5]) * q) /
+        (((((b[0] * r + b[1]) * r + b[2]) * r + b[3]) * r + b[4]) * r + 1.0);
+    }
+    const q = Math.sqrt(-2.0 * Math.log(1.0 - p));
+    return -(((((c[0] * q + c[1]) * q + c[2]) * q + c[3]) * q + c[4]) * q + c[5]) /
+      ((((d[0] * q + d[1]) * q + d[2]) * q + d[3]) * q + 1.0);
+  }
+
+  function randn(rng) {
+    const u1 = Math.max(1e-12, rng());
+    const u2 = rng();
+    return Math.sqrt(-2.0 * Math.log(u1)) * Math.cos(2.0 * Math.PI * u2);
+  }
+
+  function sampleDistFromU(u, spec, loBound, hiBound) {
+    const dist = String((spec && spec.dist) || 'triangular').toLowerCase();
+    const low = Number(spec.low);
+    const high = Number(spec.high);
+    const mode = spec.mode !== undefined ? Number(spec.mode) : 0.5 * (low + high);
+    if (!Number.isFinite(low) || !Number.isFinite(high) || high < low) {
+      throw new Error(`Distribution high (${high}) must be >= low (${low}).`);
+    }
+    const uC = Math.min(1.0 - 1e-12, Math.max(1e-12, u));
+    let val;
+    if (dist === 'uniform') {
+      val = low + uC * (high - low);
+    } else if (dist === 'normal') {
+      if (high === low) val = low;
+      else {
+        const std = Math.max(1e-12, (high - low) / 4.0);
+        const cdfLo = normCdf((low - mode) / std);
+        const cdfHi = normCdf((high - mode) / std);
+        const pTrunc = cdfLo + uC * Math.max(1e-12, cdfHi - cdfLo);
+        val = Math.min(high, Math.max(low, mode + std * normPpf(pTrunc)));
+      }
+    } else if (dist === 'lognormal') {
+      if (low <= 0) throw new Error(`Lognormal low (P90) must be > 0 (got ${low}).`);
+      if (high === low) val = low;
+      else {
+        const lnLo = Math.log(low), lnHi = Math.log(high);
+        const muLn = 0.5 * (lnLo + lnHi);
+        const sigmaLn = (lnHi - lnLo) / (2.0 * Z90);
+        val = Math.exp(muLn + sigmaLn * normPpf(uC));
+      }
+    } else {
+      if (high === low) val = low;
+      else {
+        const modeC = Math.min(high, Math.max(low, mode));
+        const fc = (modeC - low) / (high - low);
+        val = uC < fc
+          ? low + Math.sqrt(uC * (high - low) * (modeC - low))
+          : high - Math.sqrt((1.0 - uC) * (high - low) * (high - modeC));
+      }
+    }
+    return Math.min(hiBound, Math.max(loBound, val));
+  }
+
   function sampleDist(rng, spec, loBound, hiBound) {
     const dist = String((spec && spec.dist) || 'triangular').toLowerCase();
     const low = Number(spec.low);
@@ -799,11 +890,18 @@
     if (dist === 'uniform') {
       val = low + rng() * (high - low);
     } else if (dist === 'normal') {
-      const u1 = Math.max(1e-12, rng());
-      const u2 = rng();
-      const z = Math.sqrt(-2.0 * Math.log(u1)) * Math.cos(2.0 * Math.PI * u2);
+      const z = randn(rng);
       const std = Math.max(0.0, (high - low) / 4.0);
       val = Math.min(high, Math.max(low, mode + z * std));
+    } else if (dist === 'lognormal') {
+      if (low <= 0) throw new Error(`Lognormal low (P90) must be > 0 (got ${low}).`);
+      if (high === low) val = low;
+      else {
+        const lnLo = Math.log(low), lnHi = Math.log(high);
+        const muLn = 0.5 * (lnLo + lnHi);
+        const sigmaLn = (lnHi - lnLo) / (2.0 * Z90);
+        val = Math.exp(muLn + sigmaLn * randn(rng));
+      }
     } else {
       if (high === low) val = low;
       else {
@@ -818,6 +916,81 @@
     return Math.min(hiBound, Math.max(loBound, val));
   }
 
+  function cholesky6(matrix) {
+    const n = matrix.length;
+    const L = Array.from({ length: n }, () => new Array(n).fill(0.0));
+    for (let i = 0; i < n; i++) {
+      for (let j = 0; j <= i; j++) {
+        let s = 0;
+        for (let k = 0; k < j; k++) s += L[i][k] * L[j][k];
+        if (i === j) {
+          const diag = matrix[i][i] - s;
+          if (diag <= 1e-10) {
+            throw new Error('Correlation matrix is not positive definite. Reduce correlation magnitudes.');
+          }
+          L[i][j] = Math.sqrt(diag);
+        } else {
+          L[i][j] = (matrix[i][j] - s) / L[j][j];
+        }
+      }
+    }
+    return L;
+  }
+
+  function validateCorrelations(correlations) {
+    if (!correlations) return { phiSw: 0, phiH: 0, aH: 0, hasCorr: false };
+    const phiSw = Number(correlations.phiSw !== undefined ? correlations.phiSw : (correlations.phi_sw || 0));
+    const phiH = Number(correlations.phiH !== undefined ? correlations.phiH : (correlations.phi_h || 0));
+    const aH = Number(correlations.aH !== undefined ? correlations.aH : (correlations.a_h || 0));
+    for (const [name, val] of [['phi_sw', phiSw], ['phi_h', phiH], ['a_h', aH]]) {
+      if (!Number.isFinite(val) || Math.abs(val) > 0.95) {
+        throw new Error(`Correlation ${name} must be between -0.95 and 0.95 (got ${val}).`);
+      }
+    }
+    return { phiSw, phiH, aH, hasCorr: (phiSw !== 0 || phiH !== 0 || aH !== 0) };
+  }
+
+  function rankData(vals) {
+    const n = vals.length;
+    const order = Array.from({ length: n }, (_, i) => i).sort((a, b) => vals[a] - vals[b]);
+    const ranks = new Array(n);
+    let i = 0;
+    while (i < n) {
+      let j = i;
+      const v = vals[order[i]];
+      while (j + 1 < n && vals[order[j + 1]] === v) j++;
+      const avgRank = 0.5 * (i + j) + 1.0;
+      for (let k = i; k <= j; k++) ranks[order[k]] = avgRank;
+      i = j + 1;
+    }
+    return ranks;
+  }
+
+  function spearmanRho(xs, ys) {
+    const n = xs.length;
+    if (n < 2) return 0;
+    const rx = rankData(xs);
+    const ry = rankData(ys);
+    let sx = 0, sy = 0;
+    for (let i = 0; i < n; i++) { sx += rx[i]; sy += ry[i]; }
+    const mx = sx / n, my = sy / n;
+    let num = 0, dx2 = 0, dy2 = 0;
+    for (let i = 0; i < n; i++) {
+      const dx = rx[i] - mx, dy = ry[i] - my;
+      num += dx * dy; dx2 += dx * dx; dy2 += dy * dy;
+    }
+    const denom = Math.sqrt(dx2 * dy2);
+    return denom > 0 ? num / denom : 0;
+  }
+
+  function computeSpearmanSensitivity(inputSeries, outputs) {
+    const raw = inputSeries.map(([label, xs]) => ({ parameter: label, rho: spearmanRho(xs, outputs) }));
+    const sumSq = raw.reduce((acc, d) => acc + d.rho * d.rho, 0);
+    return raw
+      .map((d) => ({ parameter: d.parameter, rho: d.rho, variancePct: sumSq > 0 ? ((d.rho * d.rho) / sumSq) * 100.0 : 0 }))
+      .sort((a, b) => Math.abs(b.rho) - Math.abs(a.rho));
+  }
+
   function percentileSorted(sortedVals, pFrac) {
     const n = sortedVals.length;
     if (!n) return 0;
@@ -828,7 +1001,7 @@
     return sortedVals[lo] + (idx - lo) * (sortedVals[hi] - sortedVals[lo]);
   }
 
-  function summarizeSamples(samples, bins = 24) {
+  function summarizeSamples(samples, bins = 24, sensitivity = []) {
     const n = samples.length;
     const s = [...samples].sort((a, b) => a - b);
     let sum = 0;
@@ -880,7 +1053,7 @@
       mean, std, min: vMin, max: vMax,
       p99, p90, p75, p50, p25, p10, p01,
       p10P90Ratio: p90 > 0 ? p10 / p90 : 0,
-      histogram, exceedanceCurve,
+      histogram, exceedanceCurve, sensitivity,
     };
   }
 
@@ -893,49 +1066,97 @@
     }
   }
 
-  function monteCarloOilVolumetrics({ areaAcres, netPayFt, porosity, sw, boRbStb, recoveryFactor, iterations = 5000, seed = 42, bins = 24 }) {
+  function drawMcInputs(rng, specs, L) {
+    if (!L) return specs.map(([sp, lo, hi]) => sampleDist(rng, sp, lo, hi));
+    const z = [randn(rng), randn(rng), randn(rng), randn(rng), randn(rng), randn(rng)];
+    const out = new Array(6);
+    for (let i = 0; i < 6; i++) {
+      let y = 0;
+      for (let k = 0; k <= i; k++) y += L[i][k] * z[k];
+      const u = normCdf(y);
+      const [sp, lo, hi] = specs[i];
+      out[i] = sampleDistFromU(u, sp, lo, hi);
+    }
+    return out;
+  }
+
+  function monteCarloOilVolumetrics({ areaAcres, netPayFt, porosity, sw, boRbStb, recoveryFactor, iterations = 5000, seed = 42, bins = 24, correlations = null }) {
     validateMcControls(iterations, bins);
+    const { phiSw, phiH, aH, hasCorr } = validateCorrelations(correlations);
+    const L = hasCorr ? cholesky6([
+      [1, aH, 0, 0, 0, 0],
+      [aH, 1, phiH, 0, 0, 0],
+      [0, phiH, 1, phiSw, 0, 0],
+      [0, 0, phiSw, 1, 0, 0],
+      [0, 0, 0, 0, 1, 0],
+      [0, 0, 0, 0, 0, 1],
+    ]) : null;
+    const specs = [
+      [areaAcres, 1e-6, 1e9],
+      [netPayFt, 1e-6, 1e6],
+      [porosity, 1e-4, 0.99],
+      [sw, 0.0, 0.99],
+      [boRbStb, 0.5, 10.0],
+      [recoveryFactor, 0.0, 1.0],
+    ];
     const rng = createMulberry32(seed);
-    const ooipSamples = new Array(iterations);
-    const eurSamples = new Array(iterations);
+    const aArr = new Array(iterations), hArr = new Array(iterations), phiArr = new Array(iterations);
+    const swArr = new Array(iterations), boArr = new Array(iterations), rfArr = new Array(iterations);
+    const ooipSamples = new Array(iterations), eurSamples = new Array(iterations);
     for (let i = 0; i < iterations; i++) {
-      const a = sampleDist(rng, areaAcres, 1e-6, 1e9);
-      const h = sampleDist(rng, netPayFt, 1e-6, 1e6);
-      const phi = sampleDist(rng, porosity, 1e-4, 0.99);
-      const swV = sampleDist(rng, sw, 0.0, 0.99);
-      const bo = sampleDist(rng, boRbStb, 0.5, 10.0);
-      const rf = sampleDist(rng, recoveryFactor, 0.0, 1.0);
+      const [a, h, phi, swV, bo, rf] = drawMcInputs(rng, specs, L);
       const ooip = (VOLUMETRIC_OIL_FACTOR * a * h * phi * (1.0 - swV)) / (bo * 1e6);
+      aArr[i] = a; hArr[i] = h; phiArr[i] = phi; swArr[i] = swV; boArr[i] = bo; rfArr[i] = rf;
       ooipSamples[i] = ooip;
       eurSamples[i] = ooip * rf;
     }
+    const ipSeries = [['Area', aArr], ['Net Pay', hArr], ['Porosity (φ)', phiArr], ['Water Sat (Sw)', swArr], ['Oil FVF (Bo)', boArr]];
+    const recSeries = [...ipSeries, ['Recovery Factor', rfArr]];
     return {
       iterations, seed,
-      inPlace: summarizeSamples(ooipSamples, bins),
-      recoverable: summarizeSamples(eurSamples, bins),
+      correlations: { phiSw, phiH, aH },
+      inPlace: summarizeSamples(ooipSamples, bins, computeSpearmanSensitivity(ipSeries, ooipSamples)),
+      recoverable: summarizeSamples(eurSamples, bins, computeSpearmanSensitivity(recSeries, eurSamples)),
     };
   }
 
-  function monteCarloGasVolumetrics({ areaAcres, netPayFt, porosity, sw, bgRcfScf, recoveryFactor, iterations = 5000, seed = 42, bins = 24 }) {
+  function monteCarloGasVolumetrics({ areaAcres, netPayFt, porosity, sw, bgRcfScf, recoveryFactor, iterations = 5000, seed = 42, bins = 24, correlations = null }) {
     validateMcControls(iterations, bins);
+    const { phiSw, phiH, aH, hasCorr } = validateCorrelations(correlations);
+    const L = hasCorr ? cholesky6([
+      [1, aH, 0, 0, 0, 0],
+      [aH, 1, phiH, 0, 0, 0],
+      [0, phiH, 1, phiSw, 0, 0],
+      [0, 0, phiSw, 1, 0, 0],
+      [0, 0, 0, 0, 1, 0],
+      [0, 0, 0, 0, 0, 1],
+    ]) : null;
+    const specs = [
+      [areaAcres, 1e-6, 1e9],
+      [netPayFt, 1e-6, 1e6],
+      [porosity, 1e-4, 0.99],
+      [sw, 0.0, 0.99],
+      [bgRcfScf, 1e-5, 1.0],
+      [recoveryFactor, 0.0, 1.0],
+    ];
     const rng = createMulberry32(seed);
-    const ogipSamples = new Array(iterations);
-    const eurSamples = new Array(iterations);
+    const aArr = new Array(iterations), hArr = new Array(iterations), phiArr = new Array(iterations);
+    const swArr = new Array(iterations), bgArr = new Array(iterations), rfArr = new Array(iterations);
+    const ogipSamples = new Array(iterations), eurSamples = new Array(iterations);
     for (let i = 0; i < iterations; i++) {
-      const a = sampleDist(rng, areaAcres, 1e-6, 1e9);
-      const h = sampleDist(rng, netPayFt, 1e-6, 1e6);
-      const phi = sampleDist(rng, porosity, 1e-4, 0.99);
-      const swV = sampleDist(rng, sw, 0.0, 0.99);
-      const bg = sampleDist(rng, bgRcfScf, 1e-5, 1.0);
-      const rf = sampleDist(rng, recoveryFactor, 0.0, 1.0);
+      const [a, h, phi, swV, bg, rf] = drawMcInputs(rng, specs, L);
       const ogip = (U.ACRE_TO_SQFT * a * h * phi * (1.0 - swV)) / (bg * 1e9);
+      aArr[i] = a; hArr[i] = h; phiArr[i] = phi; swArr[i] = swV; bgArr[i] = bg; rfArr[i] = rf;
       ogipSamples[i] = ogip;
       eurSamples[i] = ogip * rf;
     }
+    const ipSeries = [['Area', aArr], ['Net Pay', hArr], ['Porosity (φ)', phiArr], ['Water Sat (Sw)', swArr], ['Gas FVF (Bg)', bgArr]];
+    const recSeries = [...ipSeries, ['Recovery Factor', rfArr]];
     return {
       iterations, seed,
-      inPlace: summarizeSamples(ogipSamples, bins),
-      recoverable: summarizeSamples(eurSamples, bins),
+      correlations: { phiSw, phiH, aH },
+      inPlace: summarizeSamples(ogipSamples, bins, computeSpearmanSensitivity(ipSeries, ogipSamples)),
+      recoverable: summarizeSamples(eurSamples, bins, computeSpearmanSensitivity(recSeries, eurSamples)),
     };
   }
 

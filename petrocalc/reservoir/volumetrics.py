@@ -226,6 +226,103 @@ class _Mulberry32:
         return ((t ^ (t >> 14)) & 0xFFFFFFFF) / 4294967296.0
 
 
+_Z90 = 1.2815515655446004
+
+
+def _erf_approx(x: float) -> float:
+    """Abramowitz-Stegun 7.1.26 erf approximation (max err ~1.5e-7) matching JS."""
+    sign = 1.0 if x >= 0.0 else -1.0
+    ax = abs(x)
+    t = 1.0 / (1.0 + 0.3275911 * ax)
+    poly = ((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t
+    return sign * (1.0 - poly * _math.exp(-ax * ax))
+
+
+def _norm_cdf(x: float) -> float:
+    return 0.5 * (1.0 + _erf_approx(x / _math.sqrt(2.0)))
+
+
+def _norm_ppf(p: float) -> float:
+    """Peter Acklam rational approximation to inverse standard normal CDF."""
+    p = min(1.0 - 1e-12, max(1e-12, p))
+    a = (-3.969683028665376e01, 2.209460984245205e02, -2.759285104469687e02,
+         1.383577518672690e02, -3.066479806614716e01, 2.506628277459239e00)
+    b = (-5.447609879822406e01, 1.615858368580409e02, -1.556989798598866e02,
+         6.680131188771972e01, -1.328068155288572e01)
+    c = (-7.784894002430293e-03, -3.223964580411365e-01, -2.400758277161838e00,
+         -2.549732539343734e00, 4.374664141464968e00, 2.938163982698783e00)
+    d = (7.784695709041462e-03, 3.224671290700398e-01, 2.445134137142996e00,
+         3.754408661907416e00)
+    p_low = 0.02425
+    p_high = 1.0 - p_low
+    if p < p_low:
+        q = _math.sqrt(-2.0 * _math.log(p))
+        return (((((c[0] * q + c[1]) * q + c[2]) * q + c[3]) * q + c[4]) * q + c[5]) / (
+            (((d[0] * q + d[1]) * q + d[2]) * q + d[3]) * q + 1.0
+        )
+    if p <= p_high:
+        q = p - 0.5
+        r = q * q
+        return ((((((a[0] * r + a[1]) * r + a[2]) * r + a[3]) * r + a[4]) * r + a[5]) * q) / (
+            (((((b[0] * r + b[1]) * r + b[2]) * r + b[3]) * r + b[4]) * r + 1.0)
+        )
+    q = _math.sqrt(-2.0 * _math.log(1.0 - p))
+    return -(((((c[0] * q + c[1]) * q + c[2]) * q + c[3]) * q + c[4]) * q + c[5]) / (
+        (((d[0] * q + d[1]) * q + d[2]) * q + d[3]) * q + 1.0
+    )
+
+
+def _randn(rng: _Mulberry32) -> float:
+    u1 = max(1e-12, rng.next_float())
+    u2 = rng.next_float()
+    return _math.sqrt(-2.0 * _math.log(u1)) * _math.cos(2.0 * _math.pi * u2)
+
+
+def _sample_dist_from_u(u: float, spec: Dict[str, float | str], lo_bound: float, hi_bound: float) -> float:
+    """Inverse-CDF sampler driven by a uniform u in (0, 1) (used by Gaussian Copula)."""
+    dist = str(spec.get("dist", "triangular")).lower()
+    low = float(spec["low"])
+    mode = float(spec.get("mode", 0.5 * (low + float(spec["high"]))))
+    high = float(spec["high"])
+    if high < low:
+        raise ValueError(f"Distribution high ({high}) must be >= low ({low}).")
+
+    u_c = min(1.0 - 1e-12, max(1e-12, u))
+    if dist == "uniform":
+        val = low + u_c * (high - low)
+    elif dist == "normal":
+        if high == low:
+            val = low
+        else:
+            std = max(1e-12, (high - low) / 4.0)
+            cdf_lo = _norm_cdf((low - mode) / std)
+            cdf_hi = _norm_cdf((high - mode) / std)
+            p_trunc = cdf_lo + u_c * max(1e-12, cdf_hi - cdf_lo)
+            val = min(high, max(low, mode + std * _norm_ppf(p_trunc)))
+    elif dist == "lognormal":
+        if low <= 0.0:
+            raise ValueError(f"Lognormal low (P90) must be > 0 (got {low}).")
+        if high == low:
+            val = low
+        else:
+            ln_lo, ln_hi = _math.log(low), _math.log(high)
+            mu_ln = 0.5 * (ln_lo + ln_hi)
+            sigma_ln = (ln_hi - ln_lo) / (2.0 * _Z90)
+            val = _math.exp(mu_ln + sigma_ln * _norm_ppf(u_c))
+    else:
+        if high == low:
+            val = low
+        else:
+            mode_c = min(high, max(low, mode))
+            fc = (mode_c - low) / (high - low)
+            if u_c < fc:
+                val = low + _math.sqrt(u_c * (high - low) * (mode_c - low))
+            else:
+                val = high - _math.sqrt((1.0 - u_c) * (high - low) * (high - mode_c))
+
+    return min(hi_bound, max(lo_bound, val))
+
+
 def _sample_dist(rng: _Mulberry32, spec: Dict[str, float | str], lo_bound: float, hi_bound: float) -> float:
     dist = str(spec.get("dist", "triangular")).lower()
     low = float(spec["low"])
@@ -238,12 +335,19 @@ def _sample_dist(rng: _Mulberry32, spec: Dict[str, float | str], lo_bound: float
         val = low + rng.next_float() * (high - low)
     elif dist == "normal":
         # Box-Muller transform using mean=mode, std=(high - low) / 4 (approx 95% within [low, high])
-        u1 = max(1e-12, rng.next_float())
-        u2 = rng.next_float()
-        z = _math.sqrt(-2.0 * _math.log(u1)) * _math.cos(2.0 * _math.pi * u2)
+        z = _randn(rng)
         std = max(0.0, (high - low) / 4.0)
-        val = mode + z * std
-        val = min(high, max(low, val))
+        val = min(high, max(low, mode + z * std))
+    elif dist == "lognormal":
+        if low <= 0.0:
+            raise ValueError(f"Lognormal low (P90) must be > 0 (got {low}).")
+        if high == low:
+            val = low
+        else:
+            ln_lo, ln_hi = _math.log(low), _math.log(high)
+            mu_ln = 0.5 * (ln_lo + ln_hi)
+            sigma_ln = (ln_hi - ln_lo) / (2.0 * _Z90)
+            val = _math.exp(mu_ln + sigma_ln * _randn(rng))
     else:
         # Triangular distribution
         if high == low:
@@ -260,6 +364,88 @@ def _sample_dist(rng: _Mulberry32, spec: Dict[str, float | str], lo_bound: float
     return min(hi_bound, max(lo_bound, val))
 
 
+def _cholesky_6(matrix: List[List[float]]) -> List[List[float]]:
+    n = len(matrix)
+    L = [[0.0] * n for _ in range(n)]
+    for i in range(n):
+        for j in range(i + 1):
+            s = sum(L[i][k] * L[j][k] for k in range(j))
+            if i == j:
+                diag = matrix[i][i] - s
+                if diag <= 1e-10:
+                    raise ValueError(
+                        "Correlation matrix is not positive definite. Reduce correlation magnitudes."
+                    )
+                L[i][j] = _math.sqrt(diag)
+            else:
+                L[i][j] = (matrix[i][j] - s) / L[j][j]
+    return L
+
+
+def _validate_correlations(correlations: Optional[Dict[str, float]]) -> Tuple[float, float, float, bool]:
+    if not correlations:
+        return 0.0, 0.0, 0.0, False
+    c_phi_sw = float(correlations.get("phi_sw", 0.0))
+    c_phi_h = float(correlations.get("phi_h", 0.0))
+    c_a_h = float(correlations.get("a_h", 0.0))
+    for name, val in (("phi_sw", c_phi_sw), ("phi_h", c_phi_h), ("a_h", c_a_h)):
+        if abs(val) > 0.95:
+            raise ValueError(f"Correlation {name} must be between -0.95 and 0.95 (got {val}).")
+    has_corr = (c_phi_sw != 0.0) or (c_phi_h != 0.0) or (c_a_h != 0.0)
+    return c_phi_sw, c_phi_h, c_a_h, has_corr
+
+
+def _rank_data(vals: List[float]) -> List[float]:
+    n = len(vals)
+    order = sorted(range(n), key=lambda i: vals[i])
+    ranks = [0.0] * n
+    i = 0
+    while i < n:
+        j = i
+        v = vals[order[i]]
+        while j + 1 < n and vals[order[j + 1]] == v:
+            j += 1
+        avg_rank = 0.5 * (i + j) + 1.0
+        for k in range(i, j + 1):
+            ranks[order[k]] = avg_rank
+        i = j + 1
+    return ranks
+
+
+def _spearman_rho(xs: List[float], ys: List[float]) -> float:
+    n = len(xs)
+    if n < 2:
+        return 0.0
+    rx = _rank_data(xs)
+    ry = _rank_data(ys)
+    mx = sum(rx) / n
+    my = sum(ry) / n
+    num = 0.0
+    dx2 = 0.0
+    dy2 = 0.0
+    for i in range(n):
+        dx = rx[i] - mx
+        dy = ry[i] - my
+        num += dx * dy
+        dx2 += dx * dx
+        dy2 += dy * dy
+    denom = _math.sqrt(dx2 * dy2)
+    return (num / denom) if denom > 0.0 else 0.0
+
+
+def _compute_spearman_sensitivity(
+    input_series: List[Tuple[str, List[float]]], outputs: List[float]
+) -> List[Dict[str, float | str]]:
+    raw = [(label, _spearman_rho(xs, outputs)) for label, xs in input_series]
+    sum_sq = sum(r * r for _, r in raw)
+    items: List[Dict[str, float | str]] = []
+    for label, rho in raw:
+        var_pct = ((rho * rho) / sum_sq) * 100.0 if sum_sq > 0.0 else 0.0
+        items.append({"parameter": label, "rho": rho, "variance_pct": var_pct})
+    items.sort(key=lambda d: abs(float(d["rho"])), reverse=True)
+    return items
+
+
 def _percentile_sorted(sorted_vals: List[float], p_frac: float) -> float:
     n = len(sorted_vals)
     if n == 0:
@@ -272,7 +458,11 @@ def _percentile_sorted(sorted_vals: List[float], p_frac: float) -> float:
     return sorted_vals[lo] + (idx - lo) * (sorted_vals[hi] - sorted_vals[lo])
 
 
-def _summarize_samples(samples: List[float], bins: int = 24) -> Dict[str, object]:
+def _summarize_samples(
+    samples: List[float],
+    bins: int = 24,
+    sensitivity: Optional[List[Dict[str, float | str]]] = None,
+) -> Dict[str, object]:
     n = len(samples)
     s = sorted(samples)
     mean = sum(s) / n
@@ -339,6 +529,7 @@ def _summarize_samples(samples: List[float], bins: int = 24) -> Dict[str, object
         "p10_p90_ratio": (p10 / p90) if p90 > 0.0 else 0.0,
         "histogram": histogram,
         "exceedance_curve": exceedance_curve,
+        "sensitivity": sensitivity if sensitivity is not None else [],
     }
 
 
@@ -347,6 +538,23 @@ def _validate_mc_controls(iterations: int, bins: int) -> None:
         raise ValueError(f"iterations must be between 100 and 50,000 (got {iterations})")
     if bins < 5 or bins > 60:
         raise ValueError(f"bins must be between 5 and 60 (got {bins})")
+
+
+def _draw_mc_inputs(
+    rng: _Mulberry32,
+    specs: List[Tuple[Dict[str, float | str], float, float]],
+    L: Optional[List[List[float]]],
+) -> List[float]:
+    if L is None:
+        return [_sample_dist(rng, sp, lo, hi) for sp, lo, hi in specs]
+    z = [_randn(rng) for _ in range(6)]
+    out: List[float] = []
+    for i in range(6):
+        y_i = sum(L[i][k] * z[k] for k in range(i + 1))
+        u_i = _norm_cdf(y_i)
+        sp, lo, hi = specs[i]
+        out.append(_sample_dist_from_u(u_i, sp, lo, hi))
+    return out
 
 
 def monte_carlo_oil_volumetrics(
@@ -359,33 +567,67 @@ def monte_carlo_oil_volumetrics(
     iterations: int = 5000,
     seed: int = 42,
     bins: int = 24,
+    correlations: Optional[Dict[str, float]] = None,
 ) -> Dict[str, object]:
     """Run seeded Monte Carlo simulation for Oil STOIIP [MMSTB] and Recoverable EUR [MMSTB].
 
-    Each parameter dict has ``{"dist": "triangular"|"uniform"|"normal", "low", "mode", "high"}``.
+    Each parameter dict has ``{"dist": "triangular"|"uniform"|"normal"|"lognormal", "low", "mode", "high"}``.
+    For ``lognormal``, ``low`` is P90 (> 0) and ``high`` is P10.
+    Optional ``correlations`` dict supports ``phi_sw``, ``phi_h``, and ``a_h`` via Gaussian Copula.
     Porosity, Sw, and recovery_factor are fractions (0–1).
     """
     _validate_mc_controls(iterations, bins)
+    c_phi_sw, c_phi_h, c_a_h, has_corr = _validate_correlations(correlations)
+    L: Optional[List[List[float]]] = None
+    if has_corr:
+        R = [
+            [1.0, c_a_h, 0.0, 0.0, 0.0, 0.0],
+            [c_a_h, 1.0, c_phi_h, 0.0, 0.0, 0.0],
+            [0.0, c_phi_h, 1.0, c_phi_sw, 0.0, 0.0],
+            [0.0, 0.0, c_phi_sw, 1.0, 0.0, 0.0],
+            [0.0, 0.0, 0.0, 0.0, 1.0, 0.0],
+            [0.0, 0.0, 0.0, 0.0, 0.0, 1.0],
+        ]
+        L = _cholesky_6(R)
+
+    specs = [
+        (area_acres, 1e-6, 1e9),
+        (net_pay_ft, 1e-6, 1e6),
+        (porosity, 1e-4, 0.99),
+        (sw, 0.0, 0.99),
+        (bo_rb_stb, 0.5, 10.0),
+        (recovery_factor, 0.0, 1.0),
+    ]
     rng = _Mulberry32(seed)
+    a_arr: List[float] = []
+    h_arr: List[float] = []
+    phi_arr: List[float] = []
+    sw_arr: List[float] = []
+    bo_arr: List[float] = []
+    rf_arr: List[float] = []
     ooip_samples: List[float] = []
     eur_samples: List[float] = []
 
     for _ in range(iterations):
-        a = _sample_dist(rng, area_acres, 1e-6, 1e9)
-        h = _sample_dist(rng, net_pay_ft, 1e-6, 1e6)
-        phi = _sample_dist(rng, porosity, 1e-4, 0.99)
-        sw_v = _sample_dist(rng, sw, 0.0, 0.99)
-        bo = _sample_dist(rng, bo_rb_stb, 0.5, 10.0)
-        rf = _sample_dist(rng, recovery_factor, 0.0, 1.0)
+        a, h, phi, sw_v, bo, rf = _draw_mc_inputs(rng, specs, L)
         ooip = (VOLUMETRIC_OIL_FACTOR * a * h * phi * (1.0 - sw_v)) / (bo * 1e6)
+        a_arr.append(a)
+        h_arr.append(h)
+        phi_arr.append(phi)
+        sw_arr.append(sw_v)
+        bo_arr.append(bo)
+        rf_arr.append(rf)
         ooip_samples.append(ooip)
         eur_samples.append(ooip * rf)
 
+    ip_series = [("Area", a_arr), ("Net Pay", h_arr), ("Porosity (φ)", phi_arr), ("Water Sat (Sw)", sw_arr), ("Oil FVF (Bo)", bo_arr)]
+    rec_series = ip_series + [("Recovery Factor", rf_arr)]
     return {
         "iterations": iterations,
         "seed": seed,
-        "in_place": _summarize_samples(ooip_samples, bins=bins),
-        "recoverable": _summarize_samples(eur_samples, bins=bins),
+        "correlations": {"phi_sw": c_phi_sw, "phi_h": c_phi_h, "a_h": c_a_h},
+        "in_place": _summarize_samples(ooip_samples, bins=bins, sensitivity=_compute_spearman_sensitivity(ip_series, ooip_samples)),
+        "recoverable": _summarize_samples(eur_samples, bins=bins, sensitivity=_compute_spearman_sensitivity(rec_series, eur_samples)),
     }
 
 
@@ -399,31 +641,65 @@ def monte_carlo_gas_volumetrics(
     iterations: int = 5000,
     seed: int = 42,
     bins: int = 24,
+    correlations: Optional[Dict[str, float]] = None,
 ) -> Dict[str, object]:
     """Run seeded Monte Carlo simulation for Gas OGIP [Bcf] and Recoverable EUR [Bcf].
 
-    Each parameter dict has ``{"dist": "triangular"|"uniform"|"normal", "low", "mode", "high"}``.
+    Each parameter dict has ``{"dist": "triangular"|"uniform"|"normal"|"lognormal", "low", "mode", "high"}``.
+    For ``lognormal``, ``low`` is P90 (> 0) and ``high`` is P10.
+    Optional ``correlations`` dict supports ``phi_sw``, ``phi_h``, and ``a_h`` via Gaussian Copula.
     Porosity, Sw, and recovery_factor are fractions (0–1). Bg is in rcf/scf.
     """
     _validate_mc_controls(iterations, bins)
+    c_phi_sw, c_phi_h, c_a_h, has_corr = _validate_correlations(correlations)
+    L: Optional[List[List[float]]] = None
+    if has_corr:
+        R = [
+            [1.0, c_a_h, 0.0, 0.0, 0.0, 0.0],
+            [c_a_h, 1.0, c_phi_h, 0.0, 0.0, 0.0],
+            [0.0, c_phi_h, 1.0, c_phi_sw, 0.0, 0.0],
+            [0.0, 0.0, c_phi_sw, 1.0, 0.0, 0.0],
+            [0.0, 0.0, 0.0, 0.0, 1.0, 0.0],
+            [0.0, 0.0, 0.0, 0.0, 0.0, 1.0],
+        ]
+        L = _cholesky_6(R)
+
+    specs = [
+        (area_acres, 1e-6, 1e9),
+        (net_pay_ft, 1e-6, 1e6),
+        (porosity, 1e-4, 0.99),
+        (sw, 0.0, 0.99),
+        (bg_rcf_scf, 1e-5, 1.0),
+        (recovery_factor, 0.0, 1.0),
+    ]
     rng = _Mulberry32(seed)
+    a_arr: List[float] = []
+    h_arr: List[float] = []
+    phi_arr: List[float] = []
+    sw_arr: List[float] = []
+    bg_arr: List[float] = []
+    rf_arr: List[float] = []
     ogip_samples: List[float] = []
     eur_samples: List[float] = []
 
     for _ in range(iterations):
-        a = _sample_dist(rng, area_acres, 1e-6, 1e9)
-        h = _sample_dist(rng, net_pay_ft, 1e-6, 1e6)
-        phi = _sample_dist(rng, porosity, 1e-4, 0.99)
-        sw_v = _sample_dist(rng, sw, 0.0, 0.99)
-        bg = _sample_dist(rng, bg_rcf_scf, 1e-5, 1.0)
-        rf = _sample_dist(rng, recovery_factor, 0.0, 1.0)
+        a, h, phi, sw_v, bg, rf = _draw_mc_inputs(rng, specs, L)
         ogip = (ACRE_TO_SQFT * a * h * phi * (1.0 - sw_v)) / (bg * 1e9)
+        a_arr.append(a)
+        h_arr.append(h)
+        phi_arr.append(phi)
+        sw_arr.append(sw_v)
+        bg_arr.append(bg)
+        rf_arr.append(rf)
         ogip_samples.append(ogip)
         eur_samples.append(ogip * rf)
 
+    ip_series = [("Area", a_arr), ("Net Pay", h_arr), ("Porosity (φ)", phi_arr), ("Water Sat (Sw)", sw_arr), ("Gas FVF (Bg)", bg_arr)]
+    rec_series = ip_series + [("Recovery Factor", rf_arr)]
     return {
         "iterations": iterations,
         "seed": seed,
-        "in_place": _summarize_samples(ogip_samples, bins=bins),
-        "recoverable": _summarize_samples(eur_samples, bins=bins),
+        "correlations": {"phi_sw": c_phi_sw, "phi_h": c_phi_h, "a_h": c_a_h},
+        "in_place": _summarize_samples(ogip_samples, bins=bins, sensitivity=_compute_spearman_sensitivity(ip_series, ogip_samples)),
+        "recoverable": _summarize_samples(eur_samples, bins=bins, sensitivity=_compute_spearman_sensitivity(rec_series, eur_samples)),
     }

@@ -38,6 +38,7 @@
       mcIterations: 5000,
       mcSeed: 42,
       mcBins: 24,
+      mcCorr: { phiSw: 0.0, phiH: 0.0, aH: 0.0 },
       mc: {
         area: { dist: 'triangular', low: 500, mode: 640, high: 820 },
         netPay: { dist: 'triangular', low: 25, mode: 35, high: 48 },
@@ -461,6 +462,54 @@
     `;
   }
 
+  function renderSpearmanTornadoChart(items, posColor = '#0b5d6b') {
+    const W = 620, padL = 128, padR = 32, padT = 24, padB = 38;
+    const H = Math.max(195, padT + padB + items.length * 32);
+    const plotW = W - padL - padR, plotH = H - padT - padB;
+    const sx = (v) => padL + ((v + 1.0) / 2.0) * plotW;
+    const zeroX = sx(0);
+    const ticks = [-1.0, -0.5, 0.0, 0.5, 1.0];
+    const rowH = plotH / Math.max(1, items.length);
+    const barH = Math.min(20, rowH * 0.62);
+
+    const grid = ticks.map((t) => `
+      <line x1="${sx(t).toFixed(1)}" y1="${padT}" x2="${sx(t).toFixed(1)}" y2="${H - padB}" stroke="${t === 0 ? '#13202a' : '#e6e2d8'}" stroke-width="${t === 0 ? '1.4' : '1'}" ${t === 0 ? '' : 'stroke-dasharray="3 3"'}/>
+      <text x="${sx(t).toFixed(1)}" y="${H - padB + 15}" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="10" fill="#6f7e89">${t > 0 ? `+${t.toFixed(1)}` : t.toFixed(1)}</text>
+    `).join('');
+
+    const bars = items.map((d, i) => {
+      const cy = padT + i * rowH + rowH / 2;
+      const y = cy - barH / 2;
+      const rx = sx(Math.max(-1, Math.min(1, d.rho)));
+      const bx = Math.min(rx, zeroX);
+      const bw = Math.max(2, Math.abs(rx - zeroX));
+      const isPos = d.rho >= 0;
+      const fill = isPos ? posColor : '#c97d2f';
+      const lbl = `${isPos ? '+' : ''}${d.rho.toFixed(2)} (${d.variancePct.toFixed(0)}%)`;
+      const lx = isPos ? Math.min(W - padR - 4, rx + 6) : Math.max(padL + 4, rx - 6);
+      const anchor = isPos ? (rx + 78 > W - padR ? 'end' : 'start') : (rx - 78 < padL ? 'start' : 'end');
+      const finalLx = isPos && anchor === 'end' ? rx - 6 : (!isPos && anchor === 'start' ? rx + 6 : lx);
+      const textFill = (isPos && anchor === 'end') || (!isPos && anchor === 'start') ? '#ffffff' : (isPos ? '#0b4c57' : '#7c4a12');
+      return `
+        <g class="spearman-row" data-s-param="${escapeHtml(d.parameter)}" data-s-rho="${(isPos ? '+' : '') + d.rho.toFixed(3)}" data-s-var="${d.variancePct.toFixed(1)}" data-s-dir="${isPos ? 'Positive (Direct)' : 'Negative (Inverse)'}">
+          <rect class="tornado-hit" x="4" y="${(cy - rowH / 2).toFixed(1)}" width="${W - 8}" height="${rowH.toFixed(1)}" fill="transparent" rx="3"/>
+          <text x="${padL - 10}" y="${cy + 4}" text-anchor="end" font-family="IBM Plex Sans, sans-serif" font-size="11.5" fill="#4a5a66">${escapeHtml(d.parameter)}</text>
+          <rect x="${bx.toFixed(1)}" y="${y.toFixed(1)}" width="${bw.toFixed(1)}" height="${barH.toFixed(1)}" rx="2" fill="${fill}" opacity="0.90"/>
+          <text x="${finalLx.toFixed(1)}" y="${cy + 3.5}" text-anchor="${anchor}" font-family="IBM Plex Mono, monospace" font-size="9.5" font-weight="600" fill="${textFill}">${lbl}</text>
+        </g>
+      `;
+    }).join('');
+
+    return `
+      <svg class="tornado-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Spearman rank sensitivity tornado chart">
+        <rect x="${padL}" y="${padT}" width="${plotW}" height="${plotH}" fill="#fcfbf8" stroke="#ddd9cf" stroke-width="1"/>
+        ${grid}
+        ${bars}
+        <text x="${padL + plotW / 2}" y="${H - 7}" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="10.5" fill="#4a5a66">Spearman Rank Correlation (ρs) · % of Total Variance</text>
+      </svg>
+    `;
+  }
+
   function renderLineChart({
     width = 620, height = 260, series = [], xLabel, yLabel, xMin, xMax, yMin, yMax,
     scatter = [], marker = null, hLines = [], vBand = null, vLine = null,
@@ -616,6 +665,18 @@
         <div class="tt-row"><span class="tt-label"><span class="tt-dot" style="background:#4dd0e1;"></span>Trials</span><span class="tt-val">${hBar.dataset.hCnt}</span></div>
         <div class="tt-row"><span class="tt-label"><span class="tt-dot" style="background:#e59d45;"></span>Frequency</span><span class="tt-val">${hBar.dataset.hPct}%</span></div>
         <div class="tt-row"><span class="tt-label">Exceedance (mid)</span><span class="tt-val">P${hBar.dataset.hExc}</span></div>
+      `);
+      return;
+    }
+
+    const sRow = e.target.closest?.('.spearman-row');
+    if (sRow) {
+      const isPos = sRow.dataset.sRho.startsWith('+');
+      positionTooltip(e.clientX, e.clientY, `
+        <div class="tt-head">${escapeHtml(sRow.dataset.sParam)}</div>
+        <div class="tt-row"><span class="tt-label"><span class="tt-dot" style="background:${isPos ? '#4dd0e1' : '#e59d45'};"></span>Spearman ρs</span><span class="tt-val">${sRow.dataset.sRho}</span></div>
+        <div class="tt-row"><span class="tt-label">Variance Contrib.</span><span class="tt-val">${sRow.dataset.sVar}%</span></div>
+        <div class="tt-row"><span class="tt-label">Relationship</span><span class="tt-val">${escapeHtml(sRow.dataset.sDir)}</span></div>
       `);
       return;
     }
@@ -904,7 +965,8 @@
             <tbody>
               ${mcRows.map((row) => {
                 const sp = v.mc[row.key];
-                const isUni = sp.dist === 'uniform';
+                const noMode = sp.dist === 'uniform' || sp.dist === 'lognormal';
+                const modeTitle = sp.dist === 'lognormal' ? 'Lognormal uses Low = P90 and High = P10' : 'Not used for Uniform distribution';
                 return `
                   <tr>
                     <td><span class="mc-param-name">${row.label}</span><span class="mc-param-unit">${row.unit}</span></td>
@@ -912,17 +974,32 @@
                       <select data-mc-dist="${row.key}" aria-label="${row.label} distribution">
                         <option value="triangular" ${sp.dist === 'triangular' ? 'selected' : ''}>Triangular</option>
                         <option value="normal" ${sp.dist === 'normal' ? 'selected' : ''}>Normal</option>
+                        <option value="lognormal" ${sp.dist === 'lognormal' ? 'selected' : ''}>Lognormal</option>
                         <option value="uniform" ${sp.dist === 'uniform' ? 'selected' : ''}>Uniform</option>
                       </select>
                     </td>
                     <td><input type="number" step="${row.step}" data-mc-val="${row.key}:low" value="${fmtInput(row.conv(sp.low), 5)}" aria-label="${row.label} low" /></td>
-                    <td><input type="number" step="${row.step}" data-mc-val="${row.key}:mode" value="${fmtInput(row.conv(sp.mode), 5)}" ${isUni ? 'disabled title="Not used for Uniform distribution"' : ''} aria-label="${row.label} mode" /></td>
+                    <td><input type="number" step="${row.step}" data-mc-val="${row.key}:mode" value="${fmtInput(row.conv(sp.mode), 5)}" ${noMode ? `disabled title="${modeTitle}"` : ''} aria-label="${row.label} mode" /></td>
                     <td><input type="number" step="${row.step}" data-mc-val="${row.key}:high" value="${fmtInput(row.conv(sp.high), 5)}" aria-label="${row.label} high" /></td>
                   </tr>
                 `;
               }).join('')}
             </tbody>
           </table>
+        </div>
+        <div class="mc-corr-box">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+            <span style="font-size:11.5px;font-weight:600;color:var(--text-primary);">Input Correlations (Gaussian Copula)</span>
+            <div style="display:flex;gap:6px;">
+              <button class="btn btn-sm" id="btn-corr-typ" type="button" style="padding:3px 7px;font-size:10.5px;">Typical Rock</button>
+              <button class="btn btn-sm" id="btn-corr-rst" type="button" style="padding:3px 7px;font-size:10.5px;">Reset (0)</button>
+            </div>
+          </div>
+          <div class="mc-corr-grid">
+            <label for="corr-phi-sw">φ ↔ Sw<input id="corr-phi-sw" type="number" step="0.05" min="-0.95" max="0.95" value="${v.mcCorr.phiSw}" /></label>
+            <label for="corr-phi-h">φ ↔ Net Pay<input id="corr-phi-h" type="number" step="0.05" min="-0.95" max="0.95" value="${v.mcCorr.phiH}" /></label>
+            <label for="corr-a-h">Area ↔ Pay<input id="corr-a-h" type="number" step="0.05" min="-0.95" max="0.95" value="${v.mcCorr.aH}" /></label>
+          </div>
         </div>
         <div class="mc-controls-row">
           <div class="field">
@@ -938,12 +1015,14 @@
           <button class="btn btn-sm" id="btn-mc-sync" type="button">Sync from Det.</button>
         </div>
         <p style="font-size:11px;color:var(--text-muted);margin:10px 0 0;line-height:1.4;">
-          Normal distributions are truncated to [Low, High] with σ = (High − Low) / 4. Uses seeded Mulberry32 PRNG matching <code>petrocalc/reservoir/volumetrics.py</code>.
+          Normal truncated to [Low, High] (σ = (High − Low) / 4). Lognormal uses Low = P90 (&gt;0), High = P10. Seeded Mulberry32 PRNG matches <code>petrocalc/reservoir/volumetrics.py</code>.
         </p>
       `;
 
       try {
         const scaleSpec = (sp, factor) => ({ dist: sp.dist, low: sp.low * factor, mode: sp.mode * factor, high: sp.high * factor });
+        const hasCorr = v.mcCorr.phiSw !== 0 || v.mcCorr.phiH !== 0 || v.mcCorr.aH !== 0;
+        const corrArg = hasCorr ? { phiSw: v.mcCorr.phiSw, phiH: v.mcCorr.phiH, aH: v.mcCorr.aH } : null;
         const rawMc = isOil
           ? C.monteCarloOilVolumetrics({
               areaAcres: v.mc.area,
@@ -955,6 +1034,7 @@
               iterations: v.mcIterations,
               seed: v.mcSeed,
               bins: v.mcBins,
+              correlations: corrArg,
             })
           : C.monteCarloGasVolumetrics({
               areaAcres: v.mc.area,
@@ -966,6 +1046,7 @@
               iterations: v.mcIterations,
               seed: v.mcSeed,
               bins: v.mcBins,
+              correlations: corrArg,
             });
 
         const convVol = isOil ? toDisp.oilVolMM : toDisp.gasVolBcf;
@@ -979,10 +1060,12 @@
             count: b.count, freqPct: b.freqPct, exceedPct: b.exceedPct,
           })),
           exceedanceCurve: s.exceedanceCurve.map((pt) => ({ x: convVol(pt.value), y: pt.exceedPct })),
+          sensitivity: s.sensitivity || [],
         });
 
         mcResultDisp = {
           iterations: rawMc.iterations, seed: rawMc.seed,
+          correlations: rawMc.correlations,
           inPlace: mapStats(rawMc.inPlace),
           recoverable: mapStats(rawMc.recoverable),
         };
@@ -994,6 +1077,9 @@
 
         const excXMin = mcActiveDisp.exceedanceCurve[0].x;
         const excXMax = Math.max(excXMin + 1e-6, mcActiveDisp.exceedanceCurve[mcActiveDisp.exceedanceCurve.length - 1].x);
+        const corrBadge = hasCorr
+          ? ` · <span title="Gaussian Copula: φ↔Sw=${v.mcCorr.phiSw}, φ↔h=${v.mcCorr.phiH}, A↔h=${v.mcCorr.aH}" style="cursor:help;text-decoration:underline dotted;">Correlated</span>`
+          : '';
 
         resultsHtml = `
           <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;">
@@ -1013,7 +1099,7 @@
             <div class="kpi-card"><div class="kpi-label">Mean ± Std Dev</div><div class="kpi-value">${fmt(mcActiveDisp.mean, dDigits)}</div><div class="kpi-unit">±${fmt(mcActiveDisp.std, dDigits)} ${mcUnitStr} · ${fmt(mcActiveDisp.p10P90Ratio, 2)}×</div></div>
           </div>
           <div class="panel">
-            <div class="panel-header"><h2 class="panel-title">Probability Distribution (PDF) — ${targetLabel}</h2><span style="font-family:var(--font-mono);font-size:11px;color:var(--text-muted);">N = ${mcResultDisp.iterations.toLocaleString('en-US')} · seed ${mcResultDisp.seed}</span></div>
+            <div class="panel-header"><h2 class="panel-title">Probability Distribution (PDF) — ${targetLabel}</h2><span style="font-family:var(--font-mono);font-size:11px;color:var(--text-muted);">N = ${mcResultDisp.iterations.toLocaleString('en-US')} · seed ${mcResultDisp.seed}${corrBadge}</span></div>
             <div class="panel-body">
               <div class="chart-wrap">${renderHistogramChart(mcActiveDisp.histogram, mcActiveDisp, mcUnitStr, `${targetLabel} (${mcUnitStr})`, accentColor)}</div>
               <div class="chart-legend">
@@ -1047,6 +1133,16 @@
             </div>
           </div>
           <div class="panel">
+            <div class="panel-header"><h2 class="panel-title">Monte Carlo Sensitivity Tornado (Spearman Rank)</h2><span style="font-family:var(--font-mono);font-size:11px;color:var(--text-muted);">Hover bar for ρs &amp; variance share</span></div>
+            <div class="panel-body">
+              <div class="chart-wrap">${renderSpearmanTornadoChart(mcActiveDisp.sensitivity, accentColor)}</div>
+              <div class="chart-legend">
+                <span class="legend-item"><span class="legend-swatch" style="background:#c97d2f;height:8px;"></span>Inverse Driver (ρs &lt; 0)</span>
+                <span class="legend-item"><span class="legend-swatch" style="background:${accentColor};height:8px;"></span>Direct Driver (ρs &gt; 0)</span>
+              </div>
+            </div>
+          </div>
+          <div class="panel">
             <div class="panel-header"><h2 class="panel-title">SPE-PRMS Percentile Summary (${mcUnitStr})</h2><span style="font-family:var(--font-mono);font-size:11px;color:var(--text-muted);">${targetLabel}</span></div>
             <div class="panel-body">
               <div class="mc-pct-grid">
@@ -1065,7 +1161,7 @@
               </div>
             </div>
           </div>
-          <div class="formula-strip"><div class="formula-eq">SPE-PRMS Exceedance: P90 = 10th percentile (90% chance actual ≥ P90) · P50 = median · P10 = 90th percentile</div><div class="formula-ref">Bit-exact Mulberry32 PRNG mirrored by petrocalc/reservoir/volumetrics.py</div></div>
+          <div class="formula-strip"><div class="formula-eq">SPE-PRMS: P90 = 10th percentile · P50 = median · P10 = 90th percentile &nbsp;·&nbsp; Rank sensitivity: Spearman ρs (variance share = ρs² / Σρs²)</div><div class="formula-ref">Bit-exact Mulberry32 PRNG + Gaussian Copula mirrored by petrocalc/reservoir/volumetrics.py</div></div>
         `;
       } catch (err) {
         resultsHtml = `<div class="notice error">${escapeHtml(err.message)}</div>`;
@@ -1139,6 +1235,18 @@
         v.mc[key][field] = val;
         render();
       }));
+      bindNum('corr-phi-sw', (x) => { v.mcCorr.phiSw = Math.max(-0.95, Math.min(0.95, x)); });
+      bindNum('corr-phi-h', (x) => { v.mcCorr.phiH = Math.max(-0.95, Math.min(0.95, x)); });
+      bindNum('corr-a-h', (x) => { v.mcCorr.aH = Math.max(-0.95, Math.min(0.95, x)); });
+      document.getElementById('btn-corr-typ')?.addEventListener('click', () => {
+        v.mcCorr = { phiSw: -0.55, phiH: 0.35, aH: 0.25 };
+        showToast('Loaded typical rock correlations');
+        render();
+      });
+      document.getElementById('btn-corr-rst')?.addEventListener('click', () => {
+        v.mcCorr = { phiSw: 0.0, phiH: 0.0, aH: 0.0 };
+        render();
+      });
       document.getElementById('mc-iter')?.addEventListener('change', (e) => {
         v.mcIterations = Number(e.target.value) || 5000;
         render();
@@ -1157,11 +1265,14 @@
         if (!mcResultDisp || !mcActiveDisp) return;
         const metricLabel = v.mcTarget === 'recoverable' ? 'Recoverable' : 'In-Place';
         const rows = [
-          ['Oil & Gas Technical Calculator — Monte Carlo Volumetrics', isOil ? 'Oil' : 'Gas', `N=${mcResultDisp.iterations}`, `seed=${mcResultDisp.seed}`],
+          ['Oil & Gas Technical Calculator — Monte Carlo Volumetrics', isOil ? 'Oil' : 'Gas', `N=${mcResultDisp.iterations}`, `seed=${mcResultDisp.seed}`, `corr_phi_sw=${v.mcCorr.phiSw}`, `corr_phi_h=${v.mcCorr.phiH}`, `corr_a_h=${v.mcCorr.aH}`],
           [],
           ['Metric', `P99 (${mcUnitStr})`, `P90 (${mcUnitStr})`, `P75 (${mcUnitStr})`, `P50 (${mcUnitStr})`, `P25 (${mcUnitStr})`, `P10 (${mcUnitStr})`, `P01 (${mcUnitStr})`, `Mean (${mcUnitStr})`, `StdDev (${mcUnitStr})`, 'P10/P90'],
           ['In-Place', mcResultDisp.inPlace.p99.toFixed(4), mcResultDisp.inPlace.p90.toFixed(4), mcResultDisp.inPlace.p75.toFixed(4), mcResultDisp.inPlace.p50.toFixed(4), mcResultDisp.inPlace.p25.toFixed(4), mcResultDisp.inPlace.p10.toFixed(4), mcResultDisp.inPlace.p01.toFixed(4), mcResultDisp.inPlace.mean.toFixed(4), mcResultDisp.inPlace.std.toFixed(4), mcResultDisp.inPlace.p10P90Ratio.toFixed(4)],
           ['Recoverable', mcResultDisp.recoverable.p99.toFixed(4), mcResultDisp.recoverable.p90.toFixed(4), mcResultDisp.recoverable.p75.toFixed(4), mcResultDisp.recoverable.p50.toFixed(4), mcResultDisp.recoverable.p25.toFixed(4), mcResultDisp.recoverable.p10.toFixed(4), mcResultDisp.recoverable.p01.toFixed(4), mcResultDisp.recoverable.mean.toFixed(4), mcResultDisp.recoverable.std.toFixed(4), mcResultDisp.recoverable.p10P90Ratio.toFixed(4)],
+          [],
+          [`Spearman Sensitivity (${metricLabel})`, 'SpearmanRho', 'VarianceContribPct'],
+          ...mcActiveDisp.sensitivity.map((s) => [s.parameter, s.rho.toFixed(4), s.variancePct.toFixed(2)]),
           [],
           [`Histogram (${metricLabel})`, `BinLow (${mcUnitStr})`, `BinHigh (${mcUnitStr})`, 'Count', 'FrequencyPct', 'ExceedancePct'],
           ...mcActiveDisp.histogram.map((b, idx) => [idx + 1, b.x0.toFixed(4), b.x1.toFixed(4), b.count, b.freqPct.toFixed(3), b.exceedPct.toFixed(2)]),
@@ -1171,9 +1282,12 @@
       document.getElementById('btn-copy-vol')?.addEventListener('click', () => {
         if (!mcActiveDisp) return;
         const t = v.mcTarget === 'recoverable' ? 'EUR' : (isOil ? 'STOIIP' : 'OGIP');
+        const cTxt = (v.mcCorr.phiSw || v.mcCorr.phiH || v.mcCorr.aH)
+          ? ` | Corr(φ-Sw=${v.mcCorr.phiSw}, φ-h=${v.mcCorr.phiH}, A-h=${v.mcCorr.aH})`
+          : '';
         copySummary([
           `Oil & Gas Technical Calculator — Monte Carlo Volumetrics (${isOil ? 'Oil' : 'Gas'} ${t})`,
-          `Trials: ${mcResultDisp.iterations} | Seed: ${mcResultDisp.seed}`,
+          `Trials: ${mcResultDisp.iterations} | Seed: ${mcResultDisp.seed}${cTxt}`,
           `P90: ${fmt(mcActiveDisp.p90, 2)} ${mcUnitStr} | P50: ${fmt(mcActiveDisp.p50, 2)} ${mcUnitStr} | P10: ${fmt(mcActiveDisp.p10, 2)} ${mcUnitStr}`,
           `Mean: ${fmt(mcActiveDisp.mean, 2)} ± ${fmt(mcActiveDisp.std, 2)} ${mcUnitStr} | P10/P90: ${fmt(mcActiveDisp.p10P90Ratio, 2)}×`,
         ]);

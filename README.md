@@ -14,7 +14,7 @@ A dual-unit (**Oilfield** & **SI / Metric**) petroleum engineering calculator su
 ## Disciplines & Calculators
 
 ### 1. Reservoir Engineering (`petrocalc/reservoir/`)
-- **Volumetrics (OOIP / OGIP)** — Deterministic STOIIP/OGIP, recovery factor, EUR & ±% tornado sensitivity; **Monte Carlo probabilistic simulation** (Triangular, truncated Normal, Uniform) with seeded Mulberry32 PRNG, SPE-PRMS P90/P50/P10 KPIs, interactive PDF histogram, Exceedance S-curve & CSV export
+- **Volumetrics (OOIP / OGIP)** — Deterministic STOIIP/OGIP, recovery factor, EUR & ±% tornado sensitivity; **Monte Carlo probabilistic simulation** (Triangular, truncated Normal, Uniform, **Lognormal P90/P10**) with seeded Mulberry32 PRNG, **Gaussian Copula input correlations** (`φ–Sw`, `φ–h`, `A–h`), SPE-PRMS P90/P50/P10 KPIs, interactive PDF histogram, Exceedance S-curve, **Spearman rank tornado** & CSV export
 - **PVT Analysis (6 Fluid Types)** — Dry Gas, Wet Gas, Retrograde Gas Condensate (dew-point margin & CVD dropout curve), Black Oil, Volatile Oil, and Near-Critical Oil
 - **Arps Decline Curve Analysis** — Exponential, Harmonic, Hyperbolic, and Modified Hyperbolic (`Dmin` tail) with log-rate toggle & CSV export
 - **Near-Wellbore Flow Model** — Transient (`-Ei(-u)`), Pseudo-Steady-State & Steady-State inflow for Oil & Dry Gas with **Hawkins (1956) skin formula** & composite skin-zone pressure profile

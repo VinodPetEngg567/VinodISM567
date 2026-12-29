@@ -104,3 +104,57 @@ def test_monte_carlo_oil_and_gas_prms_ordering():
     g_rec = mc_gas["recoverable"]
     assert g_rec["p90"] < g_rec["p50"] < g_rec["p10"]
     assert g_rec["p50"] < mc_gas["in_place"]["p50"]
+
+
+def test_monte_carlo_lognormal_correlations_and_spearman():
+    from petrocalc.reservoir.volumetrics import monte_carlo_oil_volumetrics
+
+    mc = monte_carlo_oil_volumetrics(
+        area_acres={"dist": "lognormal", "low": 450, "mode": 640, "high": 950},
+        net_pay_ft={"dist": "triangular", "low": 25, "mode": 35, "high": 48},
+        porosity={"dist": "normal", "low": 0.16, "mode": 0.21, "high": 0.26},
+        sw={"dist": "triangular", "low": 0.18, "mode": 0.24, "high": 0.30},
+        bo_rb_stb={"dist": "triangular", "low": 1.20, "mode": 1.28, "high": 1.38},
+        recovery_factor={"dist": "triangular", "low": 0.25, "mode": 0.35, "high": 0.45},
+        iterations=3000,
+        seed=42,
+        correlations={"phi_sw": -0.55, "phi_h": 0.35, "a_h": 0.25},
+    )
+    rec = mc["recoverable"]
+    assert rec["p90"] < rec["p50"] < rec["p10"]
+    # Right-skewed lognormal area pushes mean above median
+    assert rec["mean"] > rec["p50"]
+    sens_rec = {d["parameter"]: d for d in rec["sensitivity"]}
+    assert len(sens_rec) == 6
+    assert sum(d["variance_pct"] for d in rec["sensitivity"]) == pytest.approx(100.0, abs=1e-6)
+    assert sens_rec["Area"]["rho"] > 0.0
+    assert sens_rec["Water Sat (Sw)"]["rho"] < 0.0
+    assert sens_rec["Oil FVF (Bo)"]["rho"] < 0.0
+    # In-place sensitivity omits Recovery Factor
+    assert len(mc["in_place"]["sensitivity"]) == 5
+
+    # Invalid lognormal low <= 0
+    with pytest.raises(ValueError):
+        monte_carlo_oil_volumetrics(
+            area_acres={"dist": "lognormal", "low": 0, "mode": 100, "high": 200},
+            net_pay_ft={"dist": "triangular", "low": 20, "mode": 30, "high": 40},
+            porosity={"dist": "triangular", "low": 0.15, "mode": 0.20, "high": 0.25},
+            sw={"dist": "triangular", "low": 0.20, "mode": 0.25, "high": 0.30},
+            bo_rb_stb={"dist": "triangular", "low": 1.2, "mode": 1.25, "high": 1.3},
+            recovery_factor={"dist": "triangular", "low": 0.25, "mode": 0.35, "high": 0.45},
+            iterations=200,
+        )
+
+    # Non-positive-definite correlation matrix raises ValueError
+    with pytest.raises(ValueError):
+        monte_carlo_oil_volumetrics(
+            area_acres={"dist": "triangular", "low": 500, "mode": 640, "high": 820},
+            net_pay_ft={"dist": "triangular", "low": 25, "mode": 35, "high": 48},
+            porosity={"dist": "normal", "low": 0.16, "mode": 0.21, "high": 0.26},
+            sw={"dist": "triangular", "low": 0.18, "mode": 0.24, "high": 0.30},
+            bo_rb_stb={"dist": "triangular", "low": 1.20, "mode": 1.28, "high": 1.38},
+            recovery_factor={"dist": "triangular", "low": 0.25, "mode": 0.35, "high": 0.45},
+            iterations=200,
+            correlations={"phi_sw": 0.90, "phi_h": 0.90, "a_h": 0.90},
+        )
+
