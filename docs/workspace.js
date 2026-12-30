@@ -64,6 +64,11 @@
         math: 'q(τ) = q1 · τ^(−m) · exp[(a / (1 − m)) · (τ^(1 − m) − 1)]   |   Np(τ) = (q1 / a) · [exp(…) − 1]',
         ref: 'Derived from log-log linear q/Np = a·τ^(−m) (SPE-137748, m > 1, τ ≥ 1 day). Yields finite analytical reserves Np_max = (q1/a)·[exp(a/(m − 1)) − 1].',
       },
+      {
+        title: 'History Matching & AICc Model Selection',
+        math: 'AICc = N·ln(SSE_ln / N) + 2k + 2k(k + 1) / (N − k − 1)   |   EUR = Np_hist,pre + EUR_model   |   Rem = EUR − Np_hist',
+        ref: 'Ranks 2-param Arps Exp, 3-param Arps Hyp/ModHyp, 4-param PLE, and 3-param Duong by bias-corrected AICc on log-rate residuals while tracking Remaining Reserves.',
+      },
     ],
     wellbore: [
       {

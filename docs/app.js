@@ -83,6 +83,12 @@
       qEcon: 25,
       tMaxYr: 20,
       logScale: false,
+      fitFromPeak: true,
+      overlayFits: true,
+      history: null, // null or [{ tYr, rate }]
+      uploadStatus: '',
+      sheetNames: [],
+      sheetIndex: 0,
     },
 
     wb: {
@@ -1695,7 +1701,146 @@
     bindNum('pvt-rsi', (x) => { g.rsInitial = fromDisp.gor(x); });
   }
 
-  /* ── Tool 3: Decline Curve Analysis (Arps, PLE, Duong) ─────────── */
+  /* ── Tool 3: Decline Curve Analysis (Arps, PLE, Duong + History Fit) */
+  let dcaImportCache = null;
+
+  function parseDcaHistoryRows(rawRows, fluid, rateInvFn) {
+    if (!rawRows || rawRows.length < 5) {
+      throw new Error('File needs a header row plus at least 4 positive-rate history rows.');
+    }
+    const cleanCell = (v) => String(v ?? '').trim();
+    const numVal = (v) => {
+      const s = cleanCell(v).replace(/,/g, '');
+      if (!s) return NaN;
+      const n = Number(s);
+      return Number.isFinite(n) ? n : NaN;
+    };
+
+    const matchCols = (hdrs) => {
+      const find = (pats) => {
+        for (const p of pats) {
+          const idx = hdrs.findIndex((h) => p.test(h));
+          if (idx >= 0) return idx;
+        }
+        return -1;
+      };
+      const iTime = find([/\bt_?yr\b/, /\byr\b|\byears?\b/, /\bmonths?\b|\bmo\b/, /\bdays?\b|\bt_?d(ays?)?\b/, /\bdate\b/, /\btime\b/]);
+      const oilPats = [/\boil\b/, /\bqo\b/, /\bbopd\b/, /\bstb/];
+      const gasPats = [/\bgas\b/, /\bqg\b/, /\bmscf/, /\bmmscf/];
+      const genPats = [/\brate\b/, /^q$/i, /\bprod/];
+      let iRate = fluid === 'gas' ? find(gasPats) : find(oilPats);
+      if (iRate < 0) iRate = find(genPats);
+      if (iRate < 0) iRate = fluid === 'gas' ? find(oilPats) : find(gasPats);
+      return { iTime, iRate };
+    };
+
+    let headerRowIdx = -1;
+    let cols = { iTime: -1, iRate: -1 };
+    for (let r = 0; r < Math.min(15, rawRows.length); r++) {
+      const hdrs = (rawRows[r] || []).map((c) => cleanCell(c).toLowerCase());
+      const c = matchCols(hdrs);
+      if (c.iTime >= 0 && c.iRate >= 0 && c.iTime !== c.iRate) {
+        headerRowIdx = r;
+        cols = c;
+        break;
+      }
+    }
+    if (headerRowIdx < 0) {
+      throw new Error('Could not find Time/Date and Oil/Gas Rate columns in header row.');
+    }
+
+    const tHdr = cleanCell(rawRows[headerRowIdx][cols.iTime]).toLowerCase();
+    const rHdr = cleanCell(rawRows[headerRowIdx][cols.iRate]).toLowerCase();
+    const tSub = rawRows[headerRowIdx + 1] ? cleanCell(rawRows[headerRowIdx + 1][cols.iTime]).toLowerCase() : '';
+
+    const parseDateMs = (v) => {
+      if (v instanceof Date && Number.isFinite(v.getTime())) return v.getTime();
+      if (typeof v === 'number' && v > 20000 && v < 80000) {
+        // Excel serial date (days since 1899-12-30)
+        return Date.UTC(1899, 11, 30) + v * 86400000;
+      }
+      const s = cleanCell(v);
+      if (!s || /^\d+(\.\d+)?$/.test(s)) return NaN;
+      const ms = Date.parse(s);
+      return Number.isFinite(ms) ? ms : NaN;
+    };
+
+    let timeMode = 'yr';
+    if (/\bdate\b/.test(tHdr)) timeMode = 'date';
+    else if (/\b(day|days)\b|[([_]d(ays?)?[\])]?$/.test(tHdr) || /^[([]?\s*days?\s*[)\]]?$/.test(tSub)) timeMode = 'day';
+    else if (/\b(month|months|mo)\b|[([_]mo(nths?)?[\])]?$/.test(tHdr) || /^[([]?\s*mo(nths?)?\s*[)\]]?$/.test(tSub)) timeMode = 'mo';
+    else if (/\b(yr|year|years)\b/.test(tHdr)) timeMode = 'yr';
+
+    let rateUnitMode = 'ui';
+    if (/(stb|bopd|mscf|mcfd)/.test(rHdr)) rateUnitMode = 'field';
+    else if (/(m3|m³|10e3|km3)/.test(rHdr)) rateUnitMode = 'si';
+
+    const rawPts = [];
+    let skippedZero = 0;
+    for (let r = headerRowIdx + 1; r < rawRows.length; r++) {
+      const row = rawRows[r];
+      if (!row || !row.length) continue;
+      const rRaw = numVal(row[cols.iRate]);
+      if (!Number.isFinite(rRaw)) continue;
+
+      let tVal = NaN;
+      if (timeMode === 'date') {
+        tVal = parseDateMs(row[cols.iTime]);
+        if (!Number.isFinite(tVal)) tVal = numVal(row[cols.iTime]);
+      } else {
+        tVal = numVal(row[cols.iTime]);
+        if (!Number.isFinite(tVal)) {
+          const dMs = parseDateMs(row[cols.iTime]);
+          if (Number.isFinite(dMs)) { timeMode = 'date'; tVal = dMs; }
+        }
+      }
+      if (!Number.isFinite(tVal)) continue;
+      if (rRaw <= 0) { skippedZero++; continue; }
+
+      let rateField = rRaw;
+      if (rateUnitMode === 'ui') rateField = rateInvFn(rRaw);
+      else if (rateUnitMode === 'si') rateField = fluid === 'gas' ? (rRaw / 0.028316846592) : (rRaw / 0.158987294928);
+      rawPts.push({ tRaw: tVal, rate: rateField });
+    }
+    if (rawPts.length < 4) {
+      throw new Error('Need at least 4 positive-rate history points after the header row.');
+    }
+
+    rawPts.sort((a, b) => a.tRaw - b.tRaw);
+    const t0 = rawPts[0].tRaw;
+    const history = rawPts.map((p) => {
+      let tYr;
+      if (timeMode === 'date') tYr = (p.tRaw - t0) / (86400000 * 365.0);
+      else if (timeMode === 'day') tYr = (p.tRaw - rawPts[0].tRaw) / 365.0;
+      else if (timeMode === 'mo') tYr = (p.tRaw - rawPts[0].tRaw) / 12.0;
+      else tYr = Math.max(0, p.tRaw);
+      return { tYr, rate: p.rate };
+    });
+
+    return { history, timeMode, skippedZero };
+  }
+
+  function applyDcaCandidate(d, cand) {
+    if (!cand) return;
+    d.activeFitKey = cand.key;
+    d.model = cand.model;
+    if (cand.model === 'arps') {
+      d.qi = cand.params.qi;
+      d.diPct = Number((cand.params.diAnnual * 100).toFixed(2));
+      d.b = Number(cand.params.b.toFixed(3));
+      if (cand.params.dMinAnnual > 0) d.dMinPct = Number((cand.params.dMinAnnual * 100).toFixed(2));
+    } else if (cand.model === 'ple') {
+      d.qi = cand.params.qi;
+      d.d1Day = Number(cand.params.d1Day.toFixed(5));
+      d.pleN = Number(cand.params.n.toFixed(3));
+      d.dInfDay = Number(cand.params.dInfDay.toFixed(6));
+    } else if (cand.model === 'duong') {
+      d.qi = cand.params.q1;
+      d.duongA = Number(cand.params.aDay.toFixed(4));
+      d.duongM = Number(cand.params.m.toFixed(4));
+    }
+  }
+
   function renderDca(ws) {
     const d = state.dca, isOil = d.fluid === 'oil';
     const model = d.model || 'arps';
@@ -1704,35 +1849,119 @@
     const dInfDay = d.dInfDay ?? 0.00015;
     const duongA = d.duongA ?? 1.10;
     const duongM = d.duongM ?? 1.14;
+    const fitFromPeak = d.fitFromPeak !== false;
+    const overlayFits = d.overlayFits !== false;
+    const hasHistory = Array.isArray(d.history) && d.history.length >= 4;
+
     const rateFn = isOil ? toDisp.oilRate : toDisp.gasRate;
     const rateInvFn = isOil ? fromDisp.oilRate : fromDisp.gasRate;
     const rUnit = isOil ? unitLabel.oilRate() : unitLabel.gasRate();
     const cumFn = isOil ? (v) => toDisp.oilVolMM(v / 1e6) : (v) => toDisp.gasVolBcf(v / 1e6);
     const cUnit = isOil ? unitLabel.oilVolMM() : unitLabel.gasVolBcf();
 
+    const fitColors = { arps_exp: '#6b7280', arps_hyp: '#9c5319', ple: '#1d5a6d', duong: '#25694b' };
+
     let resultsHtml = '';
     try {
-      let r;
-      if (model === 'ple') {
-        r = C.pleDeclineAnalysis({ qi: d.qi, d1Day, n: pleN, dInfDay, qEcon: d.qEcon, tMaxYr: d.tMaxYr, steps: 48 });
-      } else if (model === 'duong') {
-        r = C.duongDeclineAnalysis({ q1: d.qi, aDay: duongA, m: duongM, qEcon: d.qEcon, tMaxYr: d.tMaxYr, steps: 48 });
-      } else {
-        r = C.arpsDeclineAnalysis({ qi: d.qi, diAnnual: d.diPct / 100, b: d.b, qEcon: d.qEcon, tMaxYr: d.tMaxYr, dMinAnnual: d.dMinPct / 100, steps: 48 });
+      let fitRes = null;
+      if (hasHistory) {
+        fitRes = C.fitAndCompareDca({
+          timesYr: d.history.map((p) => p.tYr),
+          rates: d.history.map((p) => p.rate),
+          qEcon: d.qEcon,
+          tMaxYr: d.tMaxYr,
+          dMinAnnual: Math.max(0, (d.dMinPct || 0) / 100),
+          fitFromPeak,
+        });
       }
 
-      const maxPlotRate = Math.max(rateFn(d.qi), ...r.points.map((p) => rateFn(p.rate)));
+      const tStartYr = fitRes ? fitRes.tStartYr : 0;
+      const prePeakCum = fitRes ? fitRes.prePeakCum : 0;
+      const horizonRel = fitRes ? Math.max(d.tMaxYr - tStartYr, fitRes.tEndYr - tStartYr + 1, 1) : d.tMaxYr;
+
+      let r;
+      if (model === 'ple') {
+        r = C.pleDeclineAnalysis({ qi: d.qi, d1Day, n: pleN, dInfDay, qEcon: d.qEcon, tMaxYr: horizonRel, steps: 48 });
+      } else if (model === 'duong') {
+        r = C.duongDeclineAnalysis({ q1: d.qi, aDay: duongA, m: duongM, qEcon: d.qEcon, tMaxYr: horizonRel, steps: 48 });
+      } else {
+        r = C.arpsDeclineAnalysis({ qi: d.qi, diAnnual: d.diPct / 100, b: d.b, qEcon: d.qEcon, tMaxYr: horizonRel, dMinAnnual: d.dMinPct / 100, steps: 48 });
+      }
+
+      const activePtsAbs = r.points.map((p) => ({
+        x: tStartYr + p.tYr,
+        y: rateFn(p.rate),
+        cum: prePeakCum + p.cumulative,
+      }));
+      const totalEur = r.eur !== null ? prePeakCum + r.eur : null;
+      const remainingRes = (fitRes && totalEur !== null) ? Math.max(0, totalEur - fitRes.histCumTotal) : null;
+      const absTEl = r.timeToEconLimitYr !== null ? tStartYr + r.timeToEconLimitYr : null;
+      const endCum = activePtsAbs[activePtsAbs.length - 1].cum;
+
+      const series = [
+        {
+          name: `${r.regime} Forecast`,
+          points: activePtsAbs.map((p) => ({ x: p.x, y: p.y })),
+          color: isOil ? '#b2630e' : '#1b7a54',
+          width: 2.6,
+        },
+      ];
+      const legendItems = [{ label: `${r.regime} (Active)`, color: isOil ? '#b2630e' : '#1b7a54' }];
+
+      if (fitRes && overlayFits) {
+        for (const cand of fitRes.models) {
+          if (cand.key === d.activeFitKey || !cand.pointsRel || !cand.pointsRel.length) continue;
+          series.push({
+            name: cand.label,
+            points: cand.pointsRel.map((p) => ({ x: tStartYr + p.tYr, y: rateFn(p.rate) })),
+            color: fitColors[cand.key] || '#6b7280',
+            width: 1.5,
+            dash: '5 3',
+          });
+          legendItems.push({ label: cand.label, color: fitColors[cand.key] || '#6b7280' });
+        }
+      }
+
+      const pal = svgPalette();
+      const scatterPts = fitRes
+        ? d.history.map((pt) => ({
+            x: pt.tYr,
+            y: rateFn(pt.rate),
+            color: pt.tYr + 1e-9 >= fitRes.tStartYr ? pal.ink : '#9aa4ad',
+          }))
+        : [];
+
+      const maxHistRate = fitRes ? Math.max(...d.history.map((p) => rateFn(p.rate))) : 0;
+      const maxSeriesRate = Math.max(...series.flatMap((s) => s.points.map((p) => p.y)));
+      const maxPlotRate = Math.max(rateFn(d.qi), maxHistRate, maxSeriesRate);
+      const maxX = Math.max(d.tMaxYr, fitRes ? fitRes.tEndYr : d.tMaxYr);
+
       const chart = renderLineChart({
-        series: [{ points: r.points.map((p) => ({ x: p.tYr, y: rateFn(p.rate) })), color: isOil ? '#b2630e' : '#1b7a54' }],
+        series,
+        scatter: scatterPts,
         hLines: [{ y: rateFn(d.qEcon), color: '#b42318', label: `Econ. Limit ${fmt(rateFn(d.qEcon), 0)}` }],
-        secondary: { points: r.points.map((p) => ({ x: p.tYr, y: cumFn(p.cumulative) })), yMin: 0, yMax: Math.max(cumFn(r.forecastCumulative) * 1.1, 0.01), color: '#0b5d6b', label: `Cumulative (${cUnit})`, format: (v) => fmt(v, v < 10 ? 2 : 1) },
-        xLabel: 'Time (years)', yLabel: `Rate (${rUnit})`,
-        xMin: 0, xMax: d.tMaxYr, yMin: d.logScale ? Math.max(rateFn(d.qEcon) * 0.5, rateFn(d.qi) * 0.005) : 0, yMax: maxPlotRate * 1.06,
-        logY: d.logScale, yFormat: (v) => fmt(v, 0), xFormat: (v) => fmt(v, 0),
+        vLine: fitRes ? { x: fitRes.tEndYr, color: '#6b7280', label: `Hist End (${fmt(fitRes.tEndYr, 2)} yr)` } : null,
+        secondary: {
+          points: activePtsAbs.map((p) => ({ x: p.x, y: cumFn(p.cum) })),
+          yMin: 0,
+          yMax: Math.max(cumFn(endCum) * 1.1, 0.01),
+          color: '#0b5d6b',
+          label: `Cumulative (${cUnit})`,
+          format: (v) => fmt(v, v < 10 ? 2 : 1),
+        },
+        xLabel: 'Time (years)',
+        yLabel: `Rate (${rUnit})`,
+        xMin: 0,
+        xMax: maxX,
+        yMin: d.logScale ? Math.max(rateFn(d.qEcon) * 0.4, maxPlotRate * 0.002) : 0,
+        yMax: maxPlotRate * 1.06,
+        logY: d.logScale,
+        yFormat: (v) => fmt(v, 0),
+        xFormat: (v) => fmt(v, 0),
       });
 
       const subNote = model === 'arps' && r.switchTimeYr
-        ? ` · switch @ ${fmt(r.switchTimeYr, 1)} yr`
+        ? ` · switch @ ${fmt(tStartYr + r.switchTimeYr, 1)} yr`
         : model === 'ple'
           ? ` · D∞ ≈ ${fmt(dInfDay * 365 * 100, 1)}%/yr`
           : model === 'duong' && r.switchTimeYr
@@ -1745,21 +1974,62 @@
           ? 'q(τ) = q1 · τ^(−m) · exp[(a / (1 − m)) · (τ^(1 − m) − 1)]   |   Np(τ) = (q1 / a) · [exp(…) − 1]'
           : 'q(t) = qi / (1 + b·Di·t)^(1/b)   |   Modified Hyperbolic switches to exponential at Dmin';
 
+      const kpi2 = fitRes
+        ? `<div class="kpi-card"><div class="kpi-label">Remaining Reserves</div><div class="kpi-value">${remainingRes !== null ? fmt(cumFn(remainingRes), 2) : '—'}</div><div class="kpi-unit">${cUnit} · Hist Cum: ${fmt(cumFn(fitRes.histCumTotal), 2)}</div></div>`
+        : `<div class="kpi-card"><div class="kpi-label">Time to Econ. Limit</div><div class="kpi-value">${absTEl !== null ? fmt(absTEl, 1) : '—'}</div><div class="kpi-unit">years</div></div>`;
+
+      const fitTableHtml = fitRes ? `
+        <div class="panel">
+          <div class="panel-header">
+            <h2 class="panel-title">History Match &amp; Model Ranking (n = ${fitRes.nFit}${fitRes.nFit < fitRes.nTotal ? ` of ${fitRes.nTotal} pts from peak` : ' pts'})</h2>
+            <span style="font-size:11.5px;color:var(--text-muted);">Ranked by AICc (lowest wins)</span>
+          </div>
+          <div class="panel-body">
+            <div class="data-table-wrap"><table class="data-table">
+              <thead><tr><th>Model</th><th>R²</th><th>RMSE (${rUnit})</th><th>MAPE</th><th>AICc</th><th>EUR (${cUnit})</th><th>Rem (${cUnit})</th><th></th></tr></thead>
+              <tbody>
+                ${fitRes.models.map((m) => {
+                  const isApplied = d.activeFitKey === m.key;
+                  return `<tr style="${isApplied ? 'font-weight:600;background:rgba(29,90,109,0.06);' : ''}">
+                    <td>
+                      <span class="legend-swatch" style="display:inline-block;vertical-align:middle;margin-right:6px;background:${fitColors[m.key] || '#6b7280'};"></span>
+                      ${escapeHtml(m.label)}
+                      ${m.recommended ? '<span class="inline-badge gas" style="margin-left:6px;font-size:10px;padding:1px 5px;">Best Fit</span>' : ''}
+                    </td>
+                    <td>${m.metrics.r2Rate.toFixed(4)}</td>
+                    <td>${fmt(rateFn(m.metrics.rmseRate), 1)}</td>
+                    <td>${m.metrics.mapePct.toFixed(1)}%</td>
+                    <td>${m.metrics.aicc.toFixed(1)}</td>
+                    <td>${m.eur !== null ? fmt(cumFn(m.eur), 2) : '—'}</td>
+                    <td>${m.remaining !== null ? fmt(cumFn(m.remaining), 2) : '—'}</td>
+                    <td><button class="btn btn-sm ${isApplied ? 'btn-primary' : ''}" data-dca-apply="${m.key}" type="button">${isApplied ? 'Active' : 'Apply'}</button></td>
+                  </tr>`;
+                }).join('')}
+              </tbody>
+            </table></div>
+          </div>
+        </div>
+      ` : '';
+
       resultsHtml = `
         ${r.warning ? `<div class="notice warn">${escapeHtml(r.warning)}</div>` : ''}
         <div class="kpi-grid">
-          <div class="kpi-card primary"><div class="kpi-label">EUR (at Econ. Limit)</div><div class="kpi-value">${fmt(cumFn(r.eur), 2)}</div><div class="kpi-unit">${cUnit}</div></div>
-          <div class="kpi-card"><div class="kpi-label">Time to Econ. Limit</div><div class="kpi-value">${fmt(r.timeToEconLimitYr, 1)}</div><div class="kpi-unit">years</div></div>
+          <div class="kpi-card primary"><div class="kpi-label">EUR (at Econ. Limit)</div><div class="kpi-value">${totalEur !== null ? fmt(cumFn(totalEur), 2) : '—'}</div><div class="kpi-unit">${cUnit}${absTEl !== null ? ` · t_el ${fmt(absTEl, 1)} yr` : ''}</div></div>
+          ${kpi2}
           <div class="kpi-card"><div class="kpi-label">Yr-1 Effective Decline</div><div class="kpi-value">${fmt(r.effectiveAnnualDecline * 100, 1)}%</div><div class="kpi-unit">${escapeHtml(r.regime)}</div></div>
-          <div class="kpi-card"><div class="kpi-label">${d.tMaxYr}-Yr Cumulative</div><div class="kpi-value">${fmt(cumFn(r.forecastCumulative), 2)}</div><div class="kpi-unit">${cUnit}${subNote}</div></div>
+          <div class="kpi-card"><div class="kpi-label">${fmt(maxX, 0)}-Yr Cumulative</div><div class="kpi-value">${fmt(cumFn(endCum), 2)}</div><div class="kpi-unit">${cUnit}${subNote}</div></div>
         </div>
         <div class="panel">
           <div class="panel-header"><h2 class="panel-title">Rate &amp; Cumulative Forecast (${escapeHtml(r.regime)})</h2><div class="btn-row"><button class="btn btn-sm" id="btn-dca-log" type="button">${d.logScale ? 'Linear Rate' : 'Log Rate'}</button><button class="btn btn-sm" id="btn-dca-csv" type="button">Export CSV</button></div></div>
-          <div class="panel-body"><div class="chart-wrap">${chart}</div></div>
+          <div class="panel-body">
+            <div class="chart-wrap">${chart}</div>
+            ${fitRes ? `<div class="chart-legend">${legendItems.map((it) => `<span class="legend-item"><span class="legend-swatch" style="background:${it.color};"></span>${escapeHtml(it.label)}</span>`).join('')}<span class="legend-item"><span class="legend-swatch" style="border-radius:50%;background:${pal.ink};"></span>History (Fit)</span></div>` : ''}
+          </div>
         </div>
+        ${fitTableHtml}
         <div class="formula-strip"><div class="formula-eq" style="font-family:var(--font-math);font-size:13px;">${formulaEq}</div><div class="formula-ref">Mirrored by petrocalc/reservoir/decline_curve.py</div></div>
       `;
-      ws._dcaResult = r;
+      ws._dcaResult = { r, absPts: activePtsAbs, fitRes };
     } catch (err) {
       resultsHtml = `<div class="notice error">${escapeHtml(err.message)}</div>`;
       ws._dcaResult = null;
@@ -1780,6 +2050,10 @@
       ${fieldHtml('d-b', 'Hyperbolic Exp. (b)', d.b, '0 – 2')}
       ${fieldHtml('d-dmin', 'Terminal Decline', d.dMinPct, '%/yr')}
     `;
+
+    const sheetOptionsHtml = (d.sheetNames && d.sheetNames.length > 1)
+      ? `<div class="field full"><label for="dca-sheet">Worksheet Tab</label><select id="dca-sheet">${d.sheetNames.map((nm, idx) => `<option value="${idx}" ${idx === (d.sheetIndex || 0) ? 'selected' : ''}>${escapeHtml(nm)}</option>`).join('')}</select></div>`
+      : '';
 
     ws.innerHTML = `
       <div class="workbench">
@@ -1802,35 +2076,172 @@
               ${modelFields}
               ${fieldHtml('d-qel', 'Economic Limit', fmtInput(rateFn(d.qEcon)), rUnit)}
               ${fieldHtml('d-tmax', 'Forecast Horizon', d.tMaxYr, 'years')}
+
+              <div class="divider-label">Production History Import &amp; Fit</div>
+              <div class="field full">
+                <div id="dca-drop" class="dropzone" tabindex="0">
+                  <div class="dropzone-title">Drop Excel (.xlsx / .xls) or CSV history</div>
+                  <div class="dropzone-sub">Columns: Time (Days/Mo/Yr/Date) &amp; Rate (${rUnit})</div>
+                  <input id="dca-file" type="file" accept=".xlsx,.xlsm,.xls,.csv,.txt" style="display:none;" />
+                </div>
+              </div>
+              ${sheetOptionsHtml}
+              <div class="field full" style="display:flex;flex-direction:row;gap:6px;flex-wrap:wrap;">
+                <button class="btn btn-sm" id="btn-dca-demo" type="button">Load Demo History</button>
+                <button class="btn btn-sm" id="btn-dca-tpl-xlsx" type="button">Template (.xlsx)</button>
+                ${hasHistory ? '<button class="btn btn-sm" id="btn-dca-clear" type="button">Clear History</button>' : ''}
+              </div>
+              ${d.uploadStatus ? `<div class="field full"><div class="notice ${d.uploadStatus.startsWith('Error') ? 'error' : 'info'}" style="margin:0;font-size:11.5px;">${escapeHtml(d.uploadStatus)}</div></div>` : ''}
+              ${hasHistory ? `
+                <div class="field full"><label style="display:flex;align-items:center;justify-content:flex-start;gap:8px;cursor:pointer;text-transform:none;letter-spacing:0;font-size:12.5px;"><input type="checkbox" id="dca-from-peak" ${fitFromPeak ? 'checked' : ''} style="width:auto;flex:0 0 auto;margin:0;" /> Start decline fit at peak rate</label></div>
+                <div class="field full"><label style="display:flex;align-items:center;justify-content:flex-start;gap:8px;cursor:pointer;text-transform:none;letter-spacing:0;font-size:12.5px;"><input type="checkbox" id="dca-overlay-fits" ${overlayFits ? 'checked' : ''} style="width:auto;flex:0 0 auto;margin:0;" /> Overlay all 4 fitted models on plot</label></div>
+              ` : ''}
             </div>
           </div>
         </div>
         <div class="results-stack">${resultsHtml}</div>
       </div>
     `;
-    bindPreset();
-    document.getElementById('d-model')?.addEventListener('change', (e) => { d.model = e.target.value; render(); });
-    ws.querySelectorAll('[data-dca-fluid]').forEach((b) => b.onclick = () => {
-      if (b.dataset.dcaFluid !== d.fluid) { d.fluid = b.dataset.dcaFluid; d.qi = d.fluid === 'gas' ? 4500 : 1000; d.qEcon = d.fluid === 'gas' ? 150 : 25; render(); }
+
+    function runFitAndSelectBest(labelStr) {
+      const fit = C.fitAndCompareDca({
+        timesYr: d.history.map((p) => p.tYr),
+        rates: d.history.map((p) => p.rate),
+        qEcon: d.qEcon,
+        tMaxYr: d.tMaxYr,
+        dMinAnnual: Math.max(0, (d.dMinPct || 0) / 100),
+        fitFromPeak: d.fitFromPeak !== false,
+      });
+      const best = fit.models[0];
+      applyDcaCandidate(d, best);
+      d.uploadStatus = `${labelStr} · Best fit: ${best.label} (R²=${best.metrics.r2Rate.toFixed(3)})`;
+      showToast(`Best fit: ${best.label}`);
+      render();
+    }
+
+    async function loadDcaBuffer(buf, filename, sheetIdx = 0) {
+      const EX = window.PetroExport;
+      if (!EX || !EX.readSpreadsheetBuffer) throw new Error('Spreadsheet reader unavailable.');
+      const res = await EX.readSpreadsheetBuffer(buf, filename, sheetIdx);
+      const parsed = parseDcaHistoryRows(res.rows, d.fluid, rateInvFn);
+      d.history = parsed.history;
+      d.sheetNames = res.sheetNames || [];
+      d.sheetIndex = res.sheetIndex || 0;
+      const skipTxt = parsed.skippedZero ? `, ${parsed.skippedZero} shut-in skipped` : '';
+      const tabTxt = d.sheetNames.length > 1 ? ` · ${res.sheetName}` : '';
+      runFitAndSelectBest(`Loaded ${parsed.history.length} pts from ${filename} (${parsed.timeMode}${tabTxt}${skipTxt})`);
+    }
+
+    async function handleDcaFile(file) {
+      try {
+        const buf = await file.arrayBuffer();
+        dcaImportCache = { buf, filename: file.name };
+        await loadDcaBuffer(buf, file.name, 0);
+      } catch (err) {
+        d.uploadStatus = `Error: ${err.message}`;
+        showToast(err.message);
+        render();
+      }
+    }
+
+    const drop = document.getElementById('dca-drop');
+    const fileInp = document.getElementById('dca-file');
+    drop?.addEventListener('click', () => fileInp?.click());
+    drop?.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileInp?.click(); } });
+    drop?.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('dragover'); });
+    drop?.addEventListener('dragleave', () => drop.classList.remove('dragover'));
+    drop?.addEventListener('drop', (e) => { e.preventDefault(); drop.classList.remove('dragover'); if (e.dataTransfer.files[0]) handleDcaFile(e.dataTransfer.files[0]); });
+    fileInp?.addEventListener('change', () => { if (fileInp.files[0]) handleDcaFile(fileInp.files[0]); });
+
+    document.getElementById('dca-sheet')?.addEventListener('change', async (e) => {
+      if (!dcaImportCache) return;
+      try {
+        await loadDcaBuffer(dcaImportCache.buf, dcaImportCache.filename, Number(e.target.value) || 0);
+      } catch (err) {
+        d.uploadStatus = `Error: ${err.message}`;
+        showToast(err.message);
+        render();
+      }
     });
-    bindNum('d-qi', (x) => { d.qi = rateInvFn(x); });
-    bindNum('d-di', (x) => { d.diPct = x; });
-    bindNum('d-b', (x) => { d.b = x; });
+
+    document.getElementById('btn-dca-demo')?.addEventListener('click', () => {
+      const mult = isOil ? 1.0 : 4.2;
+      const demoRates = [620, 940, 1210, 1085, 975, 882, 804, 738, 681, 632, 589, 551, 518, 488, 461, 437, 415, 395, 377, 361, 346, 332, 319, 307, 296];
+      d.history = demoRates.map((q, idx) => ({ tYr: idx / 12.0, rate: q * mult }));
+      d.sheetNames = [];
+      d.sheetIndex = 0;
+      dcaImportCache = null;
+      runFitAndSelectBest(`Loaded ${d.history.length} demo monthly pts (0–2.0 yr)`);
+    });
+
+    document.getElementById('btn-dca-tpl-xlsx')?.addEventListener('click', () => {
+      const EX = window.PetroExport;
+      if (!EX || !EX.exportSheetsToXlsx) return;
+      const demoRates = [620, 940, 1210, 1085, 975, 882, 804, 738, 681, 632, 589, 551, 518, 488, 461, 437, 415, 395, 377, 361, 346, 332, 319, 307, 296];
+      const rows = [
+        ['Month', `Oil_Rate (${unitLabel.oilRate()})`, `Gas_Rate (${unitLabel.gasRate()})`],
+        ...demoRates.map((q, m) => [m, Number(toDisp.oilRate(q).toFixed(1)), Number(toDisp.gasRate(q * 4.2).toFixed(1))]),
+      ];
+      EX.exportSheetsToXlsx('dca_production_history_template.xlsx', [{ name: 'Production History', rows }]);
+      showToast('Downloaded dca_production_history_template.xlsx');
+    });
+
+    document.getElementById('btn-dca-clear')?.addEventListener('click', () => {
+      d.history = null;
+      d.uploadStatus = '';
+      d.activeFitKey = null;
+      d.sheetNames = [];
+      d.sheetIndex = 0;
+      dcaImportCache = null;
+      render();
+    });
+
+    document.getElementById('dca-from-peak')?.addEventListener('change', (e) => {
+      d.fitFromPeak = e.target.checked;
+      if (hasHistory) runFitAndSelectBest(`Refit (${d.fitFromPeak ? 'from peak' : 'all points'})`);
+      else render();
+    });
+
+    document.getElementById('dca-overlay-fits')?.addEventListener('change', (e) => {
+      d.overlayFits = e.target.checked;
+      render();
+    });
+
+    ws.querySelectorAll('[data-dca-apply]').forEach((btn) => btn.addEventListener('click', () => {
+      const cand = ws._dcaResult?.fitRes?.models?.find((m) => m.key === btn.dataset.dcaApply);
+      if (cand) { applyDcaCandidate(d, cand); showToast(`Applied ${cand.label}`); render(); }
+    }));
+
+    bindPreset();
+    document.getElementById('d-model')?.addEventListener('change', (e) => { d.model = e.target.value; d.activeFitKey = null; render(); });
+    ws.querySelectorAll('[data-dca-fluid]').forEach((b) => b.onclick = () => {
+      if (b.dataset.dcaFluid !== d.fluid) {
+        d.fluid = b.dataset.dcaFluid;
+        d.qi = d.fluid === 'gas' ? 4500 : 1000;
+        d.qEcon = d.fluid === 'gas' ? 150 : 25;
+        d.activeFitKey = null;
+        render();
+      }
+    });
+    const clearFitKey = () => { d.activeFitKey = null; };
+    bindNum('d-qi', (x) => { d.qi = rateInvFn(x); clearFitKey(); });
+    bindNum('d-di', (x) => { d.diPct = x; clearFitKey(); });
+    bindNum('d-b', (x) => { d.b = x; clearFitKey(); });
     bindNum('d-dmin', (x) => { d.dMinPct = x; });
-    bindNum('d-d1', (x) => { d.d1Day = x; });
-    bindNum('d-plen', (x) => { d.pleN = x; });
-    bindNum('d-dinf', (x) => { d.dInfDay = x; });
-    bindNum('d-da', (x) => { d.duongA = x; });
-    bindNum('d-dm', (x) => { d.duongM = x; });
+    bindNum('d-d1', (x) => { d.d1Day = x; clearFitKey(); });
+    bindNum('d-plen', (x) => { d.pleN = x; clearFitKey(); });
+    bindNum('d-dinf', (x) => { d.dInfDay = x; clearFitKey(); });
+    bindNum('d-da', (x) => { d.duongA = x; clearFitKey(); });
+    bindNum('d-dm', (x) => { d.duongM = x; clearFitKey(); });
     bindNum('d-qel', (x) => { d.qEcon = rateInvFn(x); });
     bindNum('d-tmax', (x) => { d.tMaxYr = x; });
     document.getElementById('btn-dca-log')?.addEventListener('click', () => { d.logScale = !d.logScale; render(); });
     document.getElementById('btn-dca-csv')?.addEventListener('click', () => {
       if (!ws._dcaResult) return;
       downloadCsv(`${model}_decline_forecast.csv`, [
-        ['Model', ws._dcaResult.regime],
+        ['Model', ws._dcaResult.r.regime],
         ['Time_yr', `Rate_${rUnit}`, `Cumulative_${cUnit}`],
-        ...ws._dcaResult.points.map((p) => [p.tYr.toFixed(3), rateFn(p.rate).toFixed(2), cumFn(p.cumulative).toFixed(4)]),
+        ...ws._dcaResult.absPts.map((p) => [p.x.toFixed(3), p.y.toFixed(2), cumFn(p.cum).toFixed(4)]),
       ]);
     });
   }
@@ -2478,6 +2889,7 @@
       const k = RES_TOOL_KEY[tool];
       if (k && DEFAULT_RES_SNAPSHOT[k]) {
         state[k] = cloneData(DEFAULT_RES_SNAPSHOT[k]);
+        if (tool === 'dca') dcaImportCache = null;
         render();
         return true;
       }

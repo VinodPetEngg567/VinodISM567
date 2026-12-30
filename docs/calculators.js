@@ -645,6 +645,354 @@
     };
   }
 
+  function olsLinear(xs, ys) {
+    const n = xs.length;
+    const mx = xs.reduce((a, b) => a + b, 0) / n;
+    const my = ys.reduce((a, b) => a + b, 0) / n;
+    let sxx = 0, sxy = 0;
+    for (let i = 0; i < n; i++) {
+      const dx = xs[i] - mx;
+      sxx += dx * dx;
+      sxy += dx * (ys[i] - my);
+    }
+    if (sxx < 1e-18) return { slope: 0, intercept: my };
+    const slope = sxy / sxx;
+    return { slope, intercept: my - slope * mx };
+  }
+
+  function solve3x3(mat, rhs) {
+    const a = [0, 1, 2].map((r) => [mat[r][0], mat[r][1], mat[r][2], rhs[r]]);
+    for (let col = 0; col < 3; col++) {
+      let piv = col;
+      for (let r = col + 1; r < 3; r++) {
+        if (Math.abs(a[r][col]) > Math.abs(a[piv][col])) piv = r;
+      }
+      if (Math.abs(a[piv][col]) < 1e-15) return null;
+      if (piv !== col) { const tmp = a[col]; a[col] = a[piv]; a[piv] = tmp; }
+      const inv = 1.0 / a[col][col];
+      for (let j = col; j < 4; j++) a[col][j] *= inv;
+      for (let r = 0; r < 3; r++) {
+        if (r !== col && Math.abs(a[r][col]) > 0) {
+          const fac = a[r][col];
+          for (let j = col; j < 4; j++) a[r][j] -= fac * a[col][j];
+        }
+      }
+    }
+    return [a[0][3], a[1][3], a[2][3]];
+  }
+
+  function nelderMead2d(fn, x0, step, bounds, maxIter = 80) {
+    const [lo0, hi0] = bounds[0], [lo1, hi1] = bounds[1];
+    const clamp = (p) => [Math.min(hi0, Math.max(lo0, p[0])), Math.min(hi1, Math.max(lo1, p[1]))];
+    const score = (p) => (p[0] < lo0 || p[0] > hi0 || p[1] < lo1 || p[1] > hi1) ? 1e30 : fn(p[0], p[1]);
+
+    const p0 = clamp(x0);
+    const p1 = clamp([p0[0] + step[0] <= hi0 ? p0[0] + step[0] : p0[0] - step[0], p0[1]]);
+    const p2 = clamp([p0[0], p0[1] + step[1] <= hi1 ? p0[1] + step[1] : p0[1] - step[1]]);
+    const simplex = [{ f: score(p0), p: p0 }, { f: score(p1), p: p1 }, { f: score(p2), p: p2 }];
+
+    for (let it = 0; it < maxIter; it++) {
+      simplex.sort((a, b) => a.f - b.f);
+      if (Math.abs(simplex[2].f - simplex[0].f) < 1e-12) break;
+      const bPt = simplex[0].p, gPt = simplex[1].p, wPt = simplex[2].p;
+      const cPt = [0.5 * (bPt[0] + gPt[0]), 0.5 * (bPt[1] + gPt[1])];
+      const rPt = [2.0 * cPt[0] - wPt[0], 2.0 * cPt[1] - wPt[1]];
+      const fr = score(rPt);
+      if (simplex[0].f <= fr && fr < simplex[1].f) {
+        simplex[2] = { f: fr, p: rPt };
+      } else if (fr < simplex[0].f) {
+        const ePt = [2.0 * rPt[0] - cPt[0], 2.0 * rPt[1] - cPt[1]];
+        const fe = score(ePt);
+        simplex[2] = fe < fr ? { f: fe, p: ePt } : { f: fr, p: rPt };
+      } else {
+        if (fr < simplex[2].f) {
+          const kPt = [0.5 * (cPt[0] + rPt[0]), 0.5 * (cPt[1] + rPt[1])];
+          const fk = score(kPt);
+          if (fk <= fr) { simplex[2] = { f: fk, p: kPt }; continue; }
+        } else {
+          const kPt = [0.5 * (cPt[0] + wPt[0]), 0.5 * (cPt[1] + wPt[1])];
+          const fk = score(kPt);
+          if (fk < simplex[2].f) { simplex[2] = { f: fk, p: kPt }; continue; }
+        }
+        const p1s = [0.5 * (bPt[0] + gPt[0]), 0.5 * (bPt[1] + gPt[1])];
+        const p2s = [0.5 * (bPt[0] + wPt[0]), 0.5 * (bPt[1] + wPt[1])];
+        simplex[1] = { f: score(p1s), p: p1s };
+        simplex[2] = { f: score(p2s), p: p2s };
+      }
+    }
+    simplex.sort((a, b) => a.f - b.f);
+    return simplex[0].p;
+  }
+
+  function fitMetrics(qObs, qPred, numParams) {
+    const n = qObs.length;
+    const lnObs = qObs.map((q) => Math.log(q));
+    const lnPred = qPred.map((q) => Math.log(Math.max(q, 1e-12)));
+    let sseLog = 0, sseRate = 0, apeSum = 0;
+    for (let i = 0; i < n; i++) {
+      const dl = lnObs[i] - lnPred[i];
+      const dr = qObs[i] - qPred[i];
+      sseLog += dl * dl;
+      sseRate += dr * dr;
+      apeSum += Math.abs(dr) / qObs[i];
+    }
+    const meanQ = qObs.reduce((a, b) => a + b, 0) / n;
+    const meanLn = lnObs.reduce((a, b) => a + b, 0) / n;
+    const sstRate = Math.max(1e-12, qObs.reduce((a, q) => a + (q - meanQ) ** 2, 0));
+    const sstLog = Math.max(1e-12, lnObs.reduce((a, lq) => a + (lq - meanLn) ** 2, 0));
+    const k = numParams + 1;
+    const aicc = n * Math.log(Math.max(sseLog / n, 1e-18)) + 2.0 * k + (2.0 * k * (k + 1)) / Math.max(1, n - k - 1);
+    return {
+      sseLog,
+      rmseLog: Math.sqrt(sseLog / n),
+      rmseRate: Math.sqrt(sseRate / n),
+      mapePct: 100.0 * apeSum / n,
+      r2Rate: 1.0 - sseRate / sstRate,
+      r2Log: 1.0 - sseLog / sstLog,
+      aicc,
+    };
+  }
+
+  function fitAndCompareDca({ timesYr, rates, qEcon = 20, tMaxYr = 20, dMinAnnual = 0.07, fitFromPeak = true }) {
+    if (!Array.isArray(timesYr) || !Array.isArray(rates) || timesYr.length !== rates.length) {
+      throw new Error('Time and rate arrays must have identical length.');
+    }
+    const paired = [];
+    for (let i = 0; i < timesYr.length; i++) {
+      const t = Number(timesYr[i]), q = Number(rates[i]);
+      if (Number.isFinite(t) && Number.isFinite(q) && t >= 0 && q > 0) paired.push([t, q]);
+    }
+    paired.sort((a, b) => a[0] - b[0]);
+    if (paired.length < 4) throw new Error('At least 4 positive-rate history points are required for decline fitting.');
+    validatePositive('Economic limit (q_econ)', qEcon);
+    validatePositive('Forecast horizon', tMaxYr);
+
+    const trapzCum = (pts) => {
+      let total = 0;
+      for (let i = 1; i < pts.length; i++) {
+        const dtD = (pts[i][0] - pts[i - 1][0]) * U.DAYS_PER_YEAR;
+        if (dtD > 0) total += 0.5 * (pts[i][1] + pts[i - 1][1]) * dtD;
+      }
+      return total;
+    };
+
+    const totalHistCum = trapzCum(paired);
+    let peakIdx = 0;
+    for (let i = 1; i < paired.length; i++) {
+      if (paired[i][1] > paired[peakIdx][1]) peakIdx = i;
+    }
+    const startIdx = (fitFromPeak && paired.length - peakIdx >= 4) ? peakIdx : 0;
+    const prePeakCum = startIdx > 0 ? trapzCum(paired.slice(0, startIdx + 1)) : 0;
+    const fitPts = paired.slice(startIdx);
+    const tStartYr = fitPts[0][0];
+    const fitHistCum = totalHistCum - prePeakCum;
+
+    const tFit = fitPts.map((p) => p[0] - tStartYr);
+    const qFit = fitPts.map((p) => p[1]);
+    const lnQ = qFit.map((q) => Math.log(q));
+    const tEndFit = tFit[tFit.length - 1];
+    const horizonRel = Math.max(tMaxYr - tStartYr, tEndFit + 1.0, 1.0);
+    const candidates = [];
+
+    // 1. Arps Exponential
+    const olsExp = olsLinear(tFit, lnQ);
+    const diExp = Math.max(1e-4, -olsExp.slope);
+    const qiExp = Math.exp(tFit.reduce((acc, t, idx) => acc + lnQ[idx] + diExp * t, 0) / tFit.length);
+    const qPredExp = tFit.map((t) => qiExp * Math.exp(-diExp * t));
+    const mExp = fitMetrics(qFit, qPredExp, 2);
+    const fcExp = qEcon < qiExp ? arpsDeclineAnalysis({ qi: qiExp, diAnnual: diExp, b: 0, qEcon, tMaxYr: horizonRel, steps: 48 }) : null;
+    candidates.push({
+      key: 'arps_exp', model: 'arps', label: 'Arps Exponential',
+      params: { qi: qiExp, diAnnual: diExp, b: 0, dMinAnnual: 0 },
+      metrics: mExp,
+      eur: (fcExp && fcExp.eur !== null) ? prePeakCum + fcExp.eur : null,
+      remaining: (fcExp && fcExp.eur !== null) ? Math.max(0, prePeakCum + fcExp.eur - totalHistCum) : null,
+      timeToEconLimitYr: (fcExp && fcExp.timeToEconLimitYr !== null) ? tStartYr + fcExp.timeToEconLimitYr : null,
+      pointsRel: fcExp ? fcExp.points : [],
+    });
+
+    // 2. Arps Hyperbolic / Mod Hyp
+    const hypObj = (diVal, bVal) => {
+      if (diVal <= 1e-4 || bVal < 0.02 || bVal > 1.85) return { sse: 1e30, qi: qiExp };
+      const invB = 1.0 / bVal;
+      const shifts = tFit.map((t) => invB * Math.log(1.0 + bVal * diVal * t));
+      const lnQi = shifts.reduce((acc, sh, idx) => acc + lnQ[idx] + sh, 0) / tFit.length;
+      const sse = shifts.reduce((acc, sh, idx) => acc + (lnQ[idx] - (lnQi - sh)) ** 2, 0);
+      return { sse, qi: Math.exp(lnQi) };
+    };
+
+    let bestHypSse = 1e30, bestDiH = Math.max(0.05, diExp), bestBH = 0.65;
+    for (let bi = 0; bi < 18; bi++) {
+      const bTry = 0.05 + bi * 0.10;
+      for (let dj = 0; dj < 16; dj++) {
+        const diTry = Math.max(0.01, diExp * (0.35 * (1.22 ** dj)));
+        const { sse } = hypObj(diTry, bTry);
+        if (sse < bestHypSse) { bestHypSse = sse; bestDiH = diTry; bestBH = bTry; }
+      }
+    }
+    const [diHyp, bHyp] = nelderMead2d(
+      (x, y) => hypObj(x, y).sse,
+      [bestDiH, bestBH],
+      [Math.max(0.02, 0.25 * bestDiH), 0.12],
+      [[1e-3, Math.max(15.0, diExp * 8.0)], [0.02, 1.85]],
+      80
+    );
+    const qiHyp = hypObj(diHyp, bHyp).qi;
+    const qPredHyp = tFit.map((t) => baseArpsRate(qiHyp, diHyp, bHyp, t));
+    const mHyp = fitMetrics(qFit, qPredHyp, 3);
+    const effDmin = (dMinAnnual > 0 && dMinAnnual < diHyp) ? dMinAnnual : 0;
+    const fcHyp = qEcon < qiHyp
+      ? arpsDeclineAnalysis({ qi: qiHyp, diAnnual: diHyp, b: bHyp, qEcon, tMaxYr: horizonRel, dMinAnnual: effDmin, steps: 48 })
+      : null;
+    candidates.push({
+      key: 'arps_hyp', model: 'arps', label: effDmin > 0 ? 'Arps Mod. Hyperbolic' : 'Arps Hyperbolic',
+      params: { qi: qiHyp, diAnnual: diHyp, b: bHyp, dMinAnnual: effDmin },
+      metrics: mHyp,
+      eur: (fcHyp && fcHyp.eur !== null) ? prePeakCum + fcHyp.eur : null,
+      remaining: (fcHyp && fcHyp.eur !== null) ? Math.max(0, prePeakCum + fcHyp.eur - totalHistCum) : null,
+      timeToEconLimitYr: (fcHyp && fcHyp.timeToEconLimitYr !== null) ? tStartYr + fcHyp.timeToEconLimitYr : null,
+      pointsRel: fcHyp ? fcHyp.points : [],
+    });
+
+    // 3. Power Law Exponential (PLE)
+    const taus = tFit.map((t) => t * U.DAYS_PER_YEAR);
+    const solvePleForN = (nVal) => {
+      const nf = taus.length;
+      const x1s = taus.map((tau) => -tau);
+      const x2s = taus.map((tau) => -(tau ** nVal));
+      let s1 = 0, s2 = 0, s11 = 0, s22 = 0, s12 = 0, sy = 0, s1y = 0, s2y = 0;
+      for (let i = 0; i < nf; i++) {
+        s1 += x1s[i]; s2 += x2s[i];
+        s11 += x1s[i] * x1s[i]; s22 += x2s[i] * x2s[i]; s12 += x1s[i] * x2s[i];
+        sy += lnQ[i]; s1y += x1s[i] * lnQ[i]; s2y += x2s[i] * lnQ[i];
+      }
+      const sol = solve3x3([[nf, s1, s2], [s1, s11, s12], [s2, s12, s22]], [sy, s1y, s2y]);
+      let c0, dInf, dHat;
+      if (sol !== null && sol[1] >= 0 && sol[2] > 1e-6) {
+        [c0, dInf, dHat] = sol;
+      } else {
+        const ols2 = olsLinear(x2s, lnQ);
+        if (ols2.slope > 1e-6) {
+          dInf = 0; dHat = ols2.slope; c0 = ols2.intercept;
+        } else {
+          dHat = 1e-5;
+          const adj = lnQ.map((lq, i) => lq + dHat * (taus[i] ** nVal));
+          dInf = Math.max(0, -olsLinear(taus, adj).slope);
+          c0 = lnQ.reduce((acc, lq, i) => acc + lq + dInf * taus[i] + dHat * (taus[i] ** nVal), 0) / nf;
+        }
+      }
+      const qiVal = Math.exp(c0);
+      const d1Val = nVal * dHat;
+      const sse = taus.reduce((acc, tau, i) => acc + (lnQ[i] - (c0 - dInf * tau - dHat * (tau ** nVal))) ** 2, 0);
+      return { sse, qi: qiVal, d1: d1Val, n: nVal, dInf };
+    };
+
+    const pleGrid = Array.from({ length: 34 }, (_, i) => 0.12 + 0.025 * i);
+    let bestPle = null, bestNIdx = 0;
+    pleGrid.forEach((nTry, idx) => {
+      const c = solvePleForN(nTry);
+      if (!bestPle || c.sse < bestPle.sse) { bestPle = c; bestNIdx = idx; }
+    });
+    let nLo = pleGrid[Math.max(0, bestNIdx - 1)];
+    let nHi = pleGrid[Math.min(pleGrid.length - 1, bestNIdx + 1)];
+    const phiG = (Math.sqrt(5.0) - 1.0) / 2.0;
+    for (let i = 0; i < 24; i++) {
+      const m1 = nHi - phiG * (nHi - nLo);
+      const m2 = nLo + phiG * (nHi - nLo);
+      const c1 = solvePleForN(m1);
+      const c2 = solvePleForN(m2);
+      if (c1.sse < c2.sse) { nHi = m2; if (c1.sse < bestPle.sse) bestPle = c1; }
+      else { nLo = m1; if (c2.sse < bestPle.sse) bestPle = c2; }
+    }
+    const { qi: qiPle, d1: d1Ple, n: nPle, dInf: dInfPle } = bestPle;
+    const dHatPle = d1Ple / nPle;
+    const qPredPle = taus.map((tau) => qiPle * Math.exp(-dInfPle * tau - dHatPle * (tau ** nPle)));
+    const mPle = fitMetrics(qFit, qPredPle, 4);
+    const fcPle = qEcon < qiPle
+      ? pleDeclineAnalysis({ qi: qiPle, d1Day: d1Ple, n: nPle, dInfDay: dInfPle, qEcon, tMaxYr: horizonRel, steps: 48 })
+      : null;
+    candidates.push({
+      key: 'ple', model: 'ple', label: 'PLE (Ilk et al.)',
+      params: { qi: qiPle, d1Day: d1Ple, n: nPle, dInfDay: dInfPle },
+      metrics: mPle,
+      eur: (fcPle && fcPle.eur !== null) ? prePeakCum + fcPle.eur : null,
+      remaining: (fcPle && fcPle.eur !== null) ? Math.max(0, prePeakCum + fcPle.eur - totalHistCum) : null,
+      timeToEconLimitYr: (fcPle && fcPle.timeToEconLimitYr !== null) ? tStartYr + fcPle.timeToEconLimitYr : null,
+      pointsRel: fcPle ? fcPle.points : [],
+    });
+
+    // 4. Duong (2011)
+    const tausDuong = taus.map((tau) => 1.0 + tau);
+    const lnTausDuong = tausDuong.map((tau) => Math.log(tau));
+    const duongObj = (aVal, mVal) => {
+      if (aVal <= 1e-3 || mVal <= 1.005 || mVal > 2.4) return { sse: 1e30, q1: qFit[0] };
+      const lnTf = tausDuong.map((tau, i) => -mVal * lnTausDuong[i] + (aVal / (1.0 - mVal)) * ((tau ** (1.0 - mVal)) - 1.0));
+      const lnQ1 = lnTf.reduce((acc, tf, i) => acc + lnQ[i] - tf, 0) / tFit.length;
+      const sse = lnTf.reduce((acc, tf, i) => acc + (lnQ[i] - (lnQ1 + tf)) ** 2, 0);
+      return { sse, q1: Math.exp(lnQ1) };
+    };
+
+    let bestDSse = 1e30, bestAD = 1.0, bestMD = 1.15;
+    const npRun = [];
+    let runC = qFit[0];
+    for (let i = 0; i < fitPts.length; i++) {
+      if (i > 0) runC += 0.5 * (qFit[i] + qFit[i - 1]) * Math.max(0, tausDuong[i] - tausDuong[i - 1]);
+      npRun.push(runC);
+    }
+    if (npRun.length >= 3) {
+      const olsD = olsLinear(lnTausDuong.slice(1), npRun.slice(1).map((npV, idx) => Math.log(qFit[idx + 1] / npV)));
+      const aInit = Math.min(2.2, Math.max(0.15, Math.exp(olsD.intercept)));
+      const mInit = Math.min(1.85, Math.max(1.03, -olsD.slope));
+      const s0 = duongObj(aInit, mInit).sse;
+      if (s0 < bestDSse) { bestDSse = s0; bestAD = aInit; bestMD = mInit; }
+    }
+    for (const aTry of [0.2, 0.45, 0.75, 1.05, 1.40, 1.85]) {
+      for (const mTry of [1.04, 1.10, 1.16, 1.24, 1.36, 1.55]) {
+        const { sse } = duongObj(aTry, mTry);
+        if (sse < bestDSse) { bestDSse = sse; bestAD = aTry; bestMD = mTry; }
+      }
+    }
+    const [aDuong, mDuong] = nelderMead2d(
+      (x, y) => duongObj(x, y).sse,
+      [bestAD, bestMD],
+      [0.15, 0.05],
+      [[0.02, 3.0], [1.01, 2.4]],
+      90
+    );
+    const q1Duong = duongObj(aDuong, mDuong).q1;
+    const qPredDuong = tausDuong.map((tau) => q1Duong * (tau ** (-mDuong)) * Math.exp((aDuong / (1.0 - mDuong)) * ((tau ** (1.0 - mDuong)) - 1.0)));
+    const mDuongMetrics = fitMetrics(qFit, qPredDuong, 3);
+    const fcDuong = qEcon < q1Duong
+      ? duongDeclineAnalysis({ q1: q1Duong, aDay: aDuong, m: mDuong, qEcon, tMaxYr: horizonRel, steps: 48 })
+      : null;
+    candidates.push({
+      key: 'duong', model: 'duong', label: 'Duong (2011)',
+      params: { q1: q1Duong, aDay: aDuong, m: mDuong },
+      metrics: mDuongMetrics,
+      eur: (fcDuong && fcDuong.eur !== null) ? prePeakCum + fcDuong.eur : null,
+      remaining: (fcDuong && fcDuong.eur !== null) ? Math.max(0, prePeakCum + fcDuong.eur - totalHistCum) : null,
+      timeToEconLimitYr: (fcDuong && fcDuong.timeToEconLimitYr !== null) ? tStartYr + fcDuong.timeToEconLimitYr : null,
+      pointsRel: fcDuong ? fcDuong.points : [],
+    });
+
+    candidates.sort((a, b) => (a.metrics.aicc - b.metrics.aicc) || (a.metrics.rmseLog - b.metrics.rmseLog));
+    candidates.forEach((c, idx) => { c.recommended = idx === 0; });
+
+    return {
+      nTotal: paired.length,
+      nFit: fitPts.length,
+      tStartYr,
+      tEndYr: paired[paired.length - 1][0],
+      peakRate: paired[peakIdx][1],
+      peakTimeYr: paired[peakIdx][0],
+      histCumTotal: totalHistCum,
+      prePeakCum,
+      fitHistCum,
+      recommendedKey: candidates[0].key,
+      models: candidates,
+    };
+  }
+
   /* ── 4. Near-Wellbore Flow Model + Hawkins Skin ─────────────────── */
   function hawkinsSkin(kMd, kSkinMd, rSkinFt, rWFt) {
     validatePositive('Matrix permeability (k)', kMd);
@@ -1315,7 +1663,7 @@
     calculateGasProperties, leeGonzalezEakinViscosity, recombinedWellstreamGravity,
     standingBubblePoint, standingRs, standingBo, vasquezBeggsCo, beggsRobinsonViscosity,
     classifyReservoirFluid, analyzeGasFluid, analyzeOilFluid,
-    arpsDeclineAnalysis, pleDeclineAnalysis, duongDeclineAnalysis,
+    arpsDeclineAnalysis, pleDeclineAnalysis, duongDeclineAnalysis, fitAndCompareDca,
     hawkinsSkin, negEi, radiusOfInvestigationFt, nearWellboreOilFlow, nearWellboreGasFlow,
     inferFluidFromGradient, analyzeMdt,
     oilGravityProperties, gasGravityProperties, hydrostaticGradient, geothermalTemperature,

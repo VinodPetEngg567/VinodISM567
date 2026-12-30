@@ -3,6 +3,7 @@
 from petrocalc.reservoir.decline_curve import (
     arps_decline_analysis,
     duong_decline_analysis,
+    fit_and_compare_dca,
     ple_decline_analysis,
 )
 from petrocalc.reservoir.gas_properties import (
@@ -74,6 +75,7 @@ __all__ = [
     "arps_decline_analysis",
     "ple_decline_analysis",
     "duong_decline_analysis",
+    "fit_and_compare_dca",
     "hawkins_skin",
     "neg_ei",
     "radius_of_investigation_ft",

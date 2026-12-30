@@ -5,6 +5,7 @@ import pytest
 from petrocalc.reservoir.decline_curve import (
     arps_decline_analysis,
     duong_decline_analysis,
+    fit_and_compare_dca,
     ple_decline_analysis,
 )
 from petrocalc.units import DAYS_PER_YEAR
@@ -86,4 +87,49 @@ def test_duong_analytical_cumulative_and_flush_peak():
     assert flush.warning is not None and flush.switch_time_yr is not None and flush.switch_time_yr > 0.0
     with pytest.raises(ValueError):
         duong_decline_analysis(q1=900.0, a_day=1.0, m=0.95)
+
+
+def test_fit_and_compare_dca_recovers_exponential_and_rampup_peak():
+    # Include 2 ramp-up months before peak at month 2 (t = 2/12 yr)
+    times = [0.0, 1.0 / 12.0] + [2.0 / 12.0 + k / 12.0 for k in range(24)]
+    rates = [450.0, 780.0] + [1000.0 * math.exp(-0.35 * (k / 12.0)) for k in range(24)]
+    fit = fit_and_compare_dca(times, rates, q_econ=25.0, t_max_yr=15.0, d_min_annual=0.0, fit_from_peak=True)
+    assert fit["n_total"] == 26
+    assert fit["n_fit"] == 24
+    assert fit["peak_rate"] == pytest.approx(1000.0)
+    assert fit["recommended_key"] == "arps_exp"  # Lowest AICc (fewer parameters at identical fit)
+    exp_entry = next(m for m in fit["models"] if m["key"] == "arps_exp")
+    assert exp_entry["params"]["qi"] == pytest.approx(1000.0, rel=1e-4)
+    assert exp_entry["params"]["di_annual"] == pytest.approx(0.35, rel=1e-4)
+    assert exp_entry["metrics"]["r2_rate"] > 0.9999
+    assert exp_entry["remaining"] is not None and exp_entry["remaining"] > 0.0
+
+
+def test_fit_and_compare_dca_duong_and_ple_histories():
+    # 1. Duong synthetic history (monthly for 3 years)
+    duong_src = duong_decline_analysis(q1=1400.0, a_day=1.08, m=1.15, q_econ=20.0, t_max_yr=3.0, steps=36)
+    fit_d = fit_and_compare_dca(
+        [p.t_yr for p in duong_src.points],
+        [p.rate for p in duong_src.points],
+        q_econ=20.0, t_max_yr=20.0, d_min_annual=0.07, fit_from_peak=False,
+    )
+    duong_entry = next(m for m in fit_d["models"] if m["key"] == "duong")
+    assert duong_entry["metrics"]["r2_rate"] > 0.999
+    assert duong_entry["params"]["a_day"] == pytest.approx(1.08, rel=0.03)
+    assert duong_entry["params"]["m"] == pytest.approx(1.15, rel=0.02)
+
+    # 2. PLE synthetic history (monthly for 3 years)
+    ple_src = ple_decline_analysis(qi=1200.0, d1_day=0.04, n=0.35, d_inf_day=0.00015, q_econ=20.0, t_max_yr=3.0, steps=36)
+    fit_p = fit_and_compare_dca(
+        [p.t_yr for p in ple_src.points],
+        [p.rate for p in ple_src.points],
+        q_econ=20.0, t_max_yr=20.0, d_min_annual=0.07, fit_from_peak=False,
+    )
+    ple_entry = next(m for m in fit_p["models"] if m["key"] == "ple")
+    assert ple_entry["metrics"]["r2_rate"] > 0.999
+    assert ple_entry["eur"] == pytest.approx(ple_decline_analysis(1200.0, 0.04, 0.35, 0.00015, 20.0, 20.0).eur, rel=0.02)
+
+    with pytest.raises(ValueError):
+        fit_and_compare_dca([0.0, 0.5, 1.0], [100.0, 80.0, 60.0])
+
 

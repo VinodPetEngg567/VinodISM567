@@ -32,6 +32,7 @@ from petrocalc.production import (
 from petrocalc.reservoir.decline_curve import (
     arps_decline_analysis,
     duong_decline_analysis,
+    fit_and_compare_dca,
     ple_decline_analysis,
 )
 from petrocalc.reservoir.near_wellbore import hawkins_skin, near_wellbore_oil_flow
@@ -91,6 +92,11 @@ const out = {
   dcaMod: C.arpsDeclineAnalysis({ qi: 1200, diAnnual: 0.62, b: 1.0, qEcon: 25, tMaxYr: 25, dMinAnnual: 0.08 }),
   dcaPle: C.pleDeclineAnalysis({ qi: 1200, d1Day: 0.035, n: 0.35, dInfDay: 0.00015, qEcon: 25, tMaxYr: 20 }),
   dcaDuong: C.duongDeclineAnalysis({ q1: 1100, aDay: 0.95, m: 1.18, qEcon: 25, tMaxYr: 20 }),
+  dcaFit: C.fitAndCompareDca({
+    timesYr: [0, 0.0833333333, 0.1666666667, 0.25, 0.3333333333, 0.4166666667, 0.5, 0.5833333333, 0.6666666667, 0.75, 0.8333333333, 0.9166666667, 1.0, 1.0833333333, 1.1666666667, 1.25, 1.3333333333, 1.4166666667, 1.5, 1.5833333333, 1.6666666667, 1.75, 1.8333333333, 1.9166666667, 2.0],
+    rates: [620, 940, 1210, 1085, 975, 882, 804, 738, 681, 632, 589, 551, 518, 488, 461, 437, 415, 395, 377, 361, 346, 332, 319, 307, 296],
+    qEcon: 25, tMaxYr: 20, dMinAnnual: 0.07, fitFromPeak: true,
+  }),
   skin: C.hawkinsSkin(45, 12, 4.5, 0.354),
   wbOilTr: C.nearWellboreOilFlow({ kMd: 45, hFt: 32, pResPsia: 3200, pwfPsia: 2100, muCp: 1.4, boRbStb: 1.25, reFt: 1050, rwFt: 0.354, kSkinMd: 12, rSkinFt: 4.5, regime: 'transient', timeHr: 72, porosity: 0.20, ct1Psi: 1.5e-5 }),
   hyd: D.calculateHydraulics({ mudWeightPpg: 10.2, tvdFt: 10000, mdFt: 10600, holeIdIn: 8.5, pipeOdIn: 5.0, flowRateGpm: 420, pvCp: 20, ypLb100ft2: 15 }),
@@ -180,6 +186,17 @@ def main() -> None:
     py_duong = duong_decline_analysis(1100, 0.95, 1.18, 25, 20)
     check_close("Duong EUR", py_duong.eur, js["dcaDuong"]["eur"])
     check_close("Duong 20-yr Cum", py_duong.forecast_cumulative, js["dcaDuong"]["forecastCumulative"])
+    py_fit = fit_and_compare_dca(
+        [0, 0.0833333333, 0.1666666667, 0.25, 0.3333333333, 0.4166666667, 0.5, 0.5833333333, 0.6666666667, 0.75, 0.8333333333, 0.9166666667, 1.0, 1.0833333333, 1.1666666667, 1.25, 1.3333333333, 1.4166666667, 1.5, 1.5833333333, 1.6666666667, 1.75, 1.8333333333, 1.9166666667, 2.0],
+        [620, 940, 1210, 1085, 975, 882, 804, 738, 681, 632, 589, 551, 518, 488, 461, 437, 415, 395, 377, 361, 346, 332, 319, 307, 296],
+        q_econ=25, t_max_yr=20, d_min_annual=0.07, fit_from_peak=True,
+    )
+    assert py_fit["recommended_key"] == js["dcaFit"]["recommendedKey"], (py_fit["recommended_key"], js["dcaFit"]["recommendedKey"])
+    js_by_key = {m["key"]: m for m in js["dcaFit"]["models"]}
+    for py_m in py_fit["models"]:
+        js_m = js_by_key[py_m["key"]]
+        check_close(f"DCA Fit[{py_m['key']}] EUR", py_m["eur"], js_m["eur"], rel_tol=1e-6)
+        check_close(f"DCA Fit[{py_m['key']}] AICc", py_m["metrics"]["aicc"], js_m["metrics"]["aicc"], rel_tol=1e-6)
     check_close("Hawkins skin", hawkins_skin(45, 12, 4.5, 0.354), js["skin"])
     check_close("Near-Wellbore Oil q", near_wellbore_oil_flow(45, 32, 3200, 2100, 1.4, 1.25, 1050, 0.354, k_skin_md=12, r_skin_ft=4.5, regime="transient", time_hr=72, porosity=0.20, ct_1_psi=1.5e-5).rate_stb_d, js["wbOilTr"]["rateStbD"])
 
