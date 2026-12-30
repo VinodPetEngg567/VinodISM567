@@ -10,6 +10,7 @@
     field: 'Offshore Block A-4',
     well: 'DEV-07',
     engineer: 'Vinod Kumar Madem',
+    email: '',
     company: 'Reservoir & Drilling Study',
   };
 
@@ -299,16 +300,23 @@
     const A = window.PetroApp;
     if (!bar || !A) return;
     const esc = A.escapeHtml;
+    const emailPart = studyMeta.email ? ` <span class="meta-k">(${esc(studyMeta.email)})</span>` : '';
     bar.innerHTML = `
       <span><span class="meta-k">Field:</span> <strong>${esc(studyMeta.field)}</strong></span>
       <span class="meta-sep">·</span>
       <span><span class="meta-k">Well:</span> <strong>${esc(studyMeta.well)}</strong></span>
       <span class="meta-sep">·</span>
-      <span><span class="meta-k">Engineer:</span> ${esc(studyMeta.engineer)}</span>
+      <span><span class="meta-k">Engineer:</span> ${esc(studyMeta.engineer)}${emailPart}</span>
       <button class="meta-edit-btn" type="button" data-open-meta>Edit</button>
+      <button class="meta-edit-btn" type="button" data-lock-suite title="Lock suite and return to Home">Lock</button>
     `;
     bar.querySelectorAll('[data-open-meta]').forEach((el) => {
       el.addEventListener('click', openMetaDrawer);
+    });
+    bar.querySelectorAll('[data-lock-suite]').forEach((el) => {
+      el.addEventListener('click', () => {
+        if (window.PetroApp?.lockSuite) window.PetroApp.lockSuite();
+      });
     });
   }
 
@@ -318,6 +326,7 @@
     if (!ph || !A) return;
     const esc = A.escapeHtml;
     const nowStr = new Date().toISOString().slice(0, 16).replace('T', ' ') + ' UTC';
+    const emailSuffix = studyMeta.email ? ` (${esc(studyMeta.email)})` : '';
     ph.innerHTML = `
       <div>
         <div class="print-title">Oil &amp; Gas Technical Calculator — Engineering Calculation Sheet</div>
@@ -325,7 +334,7 @@
       </div>
       <div style="text-align:right;" class="print-sub">
         <div><strong>Field:</strong> ${esc(studyMeta.field)} &nbsp;·&nbsp; <strong>Well:</strong> ${esc(studyMeta.well)}</div>
-        <div><strong>Engineer:</strong> ${esc(studyMeta.engineer)} &nbsp;·&nbsp; ${nowStr}</div>
+        <div><strong>Engineer:</strong> ${esc(studyMeta.engineer)}${emailSuffix} &nbsp;·&nbsp; ${nowStr}</div>
       </div>
     `;
   }
@@ -374,6 +383,7 @@
           <div class="field"><label for="meta-well">Well Name</label><input id="meta-well" type="text" value="${esc(studyMeta.well)}" /></div>
           <div class="field"><label for="meta-eng">Engineer</label><input id="meta-eng" type="text" value="${esc(studyMeta.engineer)}" /></div>
           <div class="field"><label for="meta-comp">Study / Dept</label><input id="meta-comp" type="text" value="${esc(studyMeta.company)}" /></div>
+          <div class="field full"><label for="meta-email">Email ID</label><input id="meta-email" type="email" value="${esc(studyMeta.email || '')}" readonly style="opacity:0.75;" /></div>
         </div>
         <div class="btn-row" style="margin-top:6px;">
           <button id="btn-save-meta" class="btn btn-primary btn-sm" type="button">Apply Metadata</button>
@@ -622,6 +632,7 @@
         field: (nextMeta.field || '').trim() || DEFAULT_META.field,
         well: (nextMeta.well || '').trim() || DEFAULT_META.well,
         engineer: (nextMeta.engineer || '').trim() || DEFAULT_META.engineer,
+        email: (nextMeta.email || '').trim(),
         company: (nextMeta.company || '').trim() || DEFAULT_META.company,
       };
       persistMeta();

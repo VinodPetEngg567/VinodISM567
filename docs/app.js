@@ -3094,14 +3094,37 @@
   let lastDisc = '';
   let lastRoute = '';
   let wsAnimTimer = null;
-  let homeDraft = { initialized: false, engineer: '', company: '', field: '', well: '' };
+  let homeDraft = {
+    initialized: false,
+    engineer: '',
+    email: '',
+    company: '',
+    field: '',
+    well: '',
+    password: '',
+    authError: '',
+    authStatus: '',
+    isSending: false,
+    isVerifying: false,
+    invalidFields: [],
+    pendingTarget: null,
+  };
 
   function syncHomeDraftFromWorkspace(force = false) {
     if (homeDraft.initialized && !force) return;
+    const PA = window.PetroAccess;
     const PW = window.PetroWorkspace;
-    if (PW && PW.hasCustomMeta && PW.hasCustomMeta()) {
+    const grant = PA?.getGrant?.();
+    if (grant && PA.hasValidDetails(grant)) {
+      homeDraft.engineer = grant.engineer || '';
+      homeDraft.email = grant.email || '';
+      homeDraft.company = grant.company || '';
+      homeDraft.field = grant.field || '';
+      homeDraft.well = grant.well || '';
+    } else if (PW && PW.hasCustomMeta && PW.hasCustomMeta()) {
       const m = PW.getMeta();
       homeDraft.engineer = m.engineer || '';
+      homeDraft.email = m.email || '';
       homeDraft.company = m.company || '';
       homeDraft.field = m.field || '';
       homeDraft.well = m.well || '';
@@ -3109,33 +3132,90 @@
     homeDraft.initialized = true;
   }
 
-  function saveHomeDetailsFromDom() {
+  function readHomeDomInputs() {
     const form = document.getElementById('home-form');
-    if (form) {
-      homeDraft.engineer = document.getElementById('home-engineer')?.value ?? homeDraft.engineer;
-      homeDraft.company = document.getElementById('home-company')?.value ?? homeDraft.company;
-      homeDraft.field = document.getElementById('home-field')?.value ?? homeDraft.field;
-      homeDraft.well = document.getElementById('home-well')?.value ?? homeDraft.well;
-    }
-    if (window.PetroWorkspace && window.PetroWorkspace.setMeta) {
-      const hasAny = [homeDraft.engineer, homeDraft.company, homeDraft.field, homeDraft.well].some((v) => String(v || '').trim() !== '');
-      if (hasAny) {
-        window.PetroWorkspace.setMeta({
-          engineer: homeDraft.engineer,
-          company: homeDraft.company,
-          field: homeDraft.field,
-          well: homeDraft.well,
-        });
-      }
-    }
+    if (!form) return;
+    homeDraft.engineer = document.getElementById('home-engineer')?.value ?? homeDraft.engineer;
+    homeDraft.email = document.getElementById('home-email')?.value ?? homeDraft.email;
+    homeDraft.company = document.getElementById('home-company')?.value ?? homeDraft.company;
+    homeDraft.field = document.getElementById('home-field')?.value ?? homeDraft.field;
+    homeDraft.well = document.getElementById('home-well')?.value ?? homeDraft.well;
+    const pwdEl = document.getElementById('home-password');
+    if (pwdEl) homeDraft.password = pwdEl.value;
   }
 
-  function enterSection(disc = state.homeStartDisc || 'reservoir', tool = null) {
-    saveHomeDetailsFromDom();
-    const targetDisc = DISCIPLINES[disc] ? disc : 'reservoir';
-    const validTool = tool && DISCIPLINES[targetDisc].tabs.some((x) => x.id === tool);
+  function computeInvalidFields(meta, checkPassword = false) {
+    const PA = window.PetroAccess;
+    const inv = [];
+    if (!String(meta.engineer || '').trim()) inv.push('engineer');
+    if (!String(meta.email || '').trim() || !(PA && PA.isValidEmail(meta.email))) inv.push('email');
+    if (!String(meta.company || '').trim()) inv.push('company');
+    if (!String(meta.field || '').trim()) inv.push('field');
+    if (!String(meta.well || '').trim()) inv.push('well');
+    if (checkPassword && !String(meta.password || '').trim()) inv.push('password');
+    return inv;
+  }
+
+  async function enterSection(disc = state.homeStartDisc || 'reservoir', tool = null) {
+    readHomeDomInputs();
+    const PA = window.PetroAccess;
+    const unlocked = PA && PA.isUnlocked(homeDraft);
+
+    const inv = computeInvalidFields(homeDraft, !unlocked);
+    if (inv.length > 0) {
+      homeDraft.invalidFields = inv;
+      const missingText = PA ? PA.missingDetailFields(homeDraft) : [];
+      if (missingText.length > 0) {
+        homeDraft.authError = `All details are mandatory to enter the suite: ${missingText.join(', ')}.`;
+      } else {
+        homeDraft.authError = `Access password is required. Click "Generate Password" to receive it at ${homeDraft.email} (CC: ${PA?.OWNER_CC_EMAIL || 'ramana.vinod567@gmail.com'}).`;
+      }
+      homeDraft.pendingTarget = { disc, tool };
+      state.view = 'home';
+      render();
+      const firstId = `home-${inv[0]}`;
+      document.getElementById(firstId)?.focus();
+      return false;
+    }
+
+    if (!unlocked) {
+      homeDraft.isVerifying = true;
+      homeDraft.authError = '';
+      render();
+      try {
+        await PA.verifyAndUnlock(homeDraft, homeDraft.password);
+        homeDraft.password = '';
+        homeDraft.invalidFields = [];
+        homeDraft.authStatus = '';
+        showToast('Suite unlocked — welcome!');
+      } catch (err) {
+        homeDraft.invalidFields = ['password'];
+        homeDraft.authError = err.message;
+        homeDraft.isVerifying = false;
+        homeDraft.pendingTarget = { disc, tool };
+        render();
+        document.getElementById('home-password')?.focus();
+        return false;
+      }
+      homeDraft.isVerifying = false;
+    }
+
+    if (window.PetroWorkspace && window.PetroWorkspace.setMeta) {
+      window.PetroWorkspace.setMeta({
+        engineer: homeDraft.engineer,
+        email: homeDraft.email,
+        company: homeDraft.company,
+        field: homeDraft.field,
+        well: homeDraft.well,
+      });
+    }
+
+    const chosen = homeDraft.pendingTarget || { disc, tool };
+    homeDraft.pendingTarget = null;
+    const targetDisc = DISCIPLINES[chosen.disc] ? chosen.disc : 'reservoir';
+    const validTool = chosen.tool && DISCIPLINES[targetDisc].tabs.some((x) => x.id === chosen.tool);
     const targetTool = validTool
-      ? tool
+      ? chosen.tool
       : (state.disc === targetDisc && DISCIPLINES[targetDisc].tabs.some((x) => x.id === state.tool)
           ? state.tool
           : DISCIPLINES[targetDisc].tabs[0].id);
@@ -3144,11 +3224,28 @@
     state.tool = targetTool;
     history.replaceState(null, '', `#${state.disc}/${state.tool}`);
     render();
+    return true;
+  }
+
+  function lockSuite() {
+    window.PetroAccess?.clearGrant?.();
+    homeDraft.password = '';
+    homeDraft.authError = '';
+    homeDraft.authStatus = 'Suite locked. Enter your details and verify password to unlock access.';
+    homeDraft.pendingTarget = null;
+    state.view = 'home';
+    history.replaceState(null, '', '#home');
+    render();
+    showToast('Suite locked');
   }
 
   function renderHomeScreen(el) {
     if (!el) return;
     syncHomeDraftFromWorkspace();
+    const PA = window.PetroAccess;
+    const unlocked = PA && PA.isUnlocked(homeDraft);
+    const endpointReady = PA && PA.isEndpointConfigured();
+    const inv = new Set(homeDraft.invalidFields || []);
     const startDisc = DISCIPLINES[state.homeStartDisc] ? state.homeStartDisc : 'reservoir';
     const discMeta = [
       { id: 'reservoir', accent: '', title: 'Reservoir Engineering', sub: '5 tools · Volumetrics & Monte Carlo, 6-Fluid PVT, DCA (Arps Exp/Hyp/Harm, PLE, Duong), Near-Wellbore Flow, MDT' },
@@ -3156,31 +3253,65 @@
       { id: 'production', accent: 'gas', title: 'Production Engineering', sub: '4 tools · IPR & Nodal Analysis (4 VLP correlations), Multiphase Choke Flow, Tubing Gradient, API 12J Separator' },
     ];
 
+    const accessSectionHtml = unlocked
+      ? `
+        <div class="field full">
+          <div class="home-auth-pill">
+            <span>Access unlocked for ${escapeHtml(homeDraft.email)}</span>
+            <button id="btn-home-lock" class="btn btn-sm" type="button">Lock / Sign Out</button>
+          </div>
+        </div>
+      `
+      : `
+        <div class="field full ${inv.has('password') ? 'is-invalid' : ''}">
+          <label for="home-password"><span>Access Password<span class="req-star">*</span></span> <span class="field-unit">Sent via email (CC: ramana.vinod567@gmail.com)</span></label>
+          <div class="home-pwd-row">
+            <input id="home-password" type="text" required autocomplete="one-time-code" placeholder="Enter emailed password" value="${escapeHtml(homeDraft.password)}" />
+            <button id="btn-gen-password" class="btn" type="button" ${homeDraft.isSending ? 'disabled' : ''}>${homeDraft.isSending ? 'Sending...' : 'Generate Password'}</button>
+          </div>
+        </div>
+      `;
+
+    const noticeHtml = homeDraft.authError
+      ? `<div class="field full"><div class="notice error" style="margin:0;font-size:12px;">${escapeHtml(homeDraft.authError)}</div></div>`
+      : homeDraft.authStatus
+        ? `<div class="field full"><div class="notice info" style="margin:0;font-size:12px;">${escapeHtml(homeDraft.authStatus)}</div></div>`
+        : (!endpointReady && !unlocked)
+          ? `<div class="field full"><div class="notice warn" style="margin:0;font-size:11.5px;">Email trigger setup pending: deploy <code>docs/apps_script/Code.gs</code> and set <code>APPS_SCRIPT_URL</code> in <code>docs/access.js</code> so <strong>Generate Password</strong> emails users automatically.</div></div>`
+          : '';
+
     el.innerHTML = `
       <div class="home-grid">
         <div class="panel home-setup-card">
           <div class="panel-header">
             <h2 class="panel-title">Project &amp; Engineer Details</h2>
-            <span class="inline-badge">Report Header</span>
+            <span class="inline-badge">Required Access</span>
           </div>
           <div class="panel-body">
-            <form id="home-form" class="home-form" autocomplete="on">
-              <div class="field full">
-                <label for="home-engineer">Engineer Name <span class="field-unit">Reports &amp; PDF</span></label>
-                <input id="home-engineer" type="text" placeholder="e.g. Vinod Kumar Madem" value="${escapeHtml(homeDraft.engineer)}" />
+            <form id="home-form" class="home-form" novalidate autocomplete="on">
+              <div class="field full ${inv.has('engineer') ? 'is-invalid' : ''}">
+                <label for="home-engineer"><span>Engineer Name<span class="req-star">*</span></span> <span class="field-unit">Reports &amp; PDF</span></label>
+                <input id="home-engineer" type="text" required placeholder="e.g. Vinod Kumar Madem" value="${escapeHtml(homeDraft.engineer)}" />
               </div>
-              <div class="field full">
-                <label for="home-company">Company / Asset Team</label>
-                <input id="home-company" type="text" placeholder="e.g. Offshore Exploration &amp; Production" value="${escapeHtml(homeDraft.company)}" />
+              <div class="field full ${inv.has('email') ? 'is-invalid' : ''}">
+                <label for="home-email"><span>Email ID<span class="req-star">*</span></span> <span class="field-unit">Receives access password</span></label>
+                <input id="home-email" type="email" required placeholder="e.g. engineer@company.com" value="${escapeHtml(homeDraft.email)}" />
               </div>
-              <div class="field">
-                <label for="home-field">Field / Basin</label>
-                <input id="home-field" type="text" placeholder="e.g. Offshore Block A-4" value="${escapeHtml(homeDraft.field)}" />
+              <div class="field full ${inv.has('company') ? 'is-invalid' : ''}">
+                <label for="home-company"><span>Company / Asset Team<span class="req-star">*</span></span></label>
+                <input id="home-company" type="text" required placeholder="e.g. Offshore Exploration &amp; Production" value="${escapeHtml(homeDraft.company)}" />
               </div>
-              <div class="field">
-                <label for="home-well">Well Name / ID</label>
-                <input id="home-well" type="text" placeholder="e.g. DEV-07" value="${escapeHtml(homeDraft.well)}" />
+              <div class="field ${inv.has('field') ? 'is-invalid' : ''}">
+                <label for="home-field"><span>Field / Basin<span class="req-star">*</span></span></label>
+                <input id="home-field" type="text" required placeholder="e.g. Offshore Block A-4" value="${escapeHtml(homeDraft.field)}" />
               </div>
+              <div class="field ${inv.has('well') ? 'is-invalid' : ''}">
+                <label for="home-well"><span>Well Name / ID<span class="req-star">*</span></span></label>
+                <input id="home-well" type="text" required placeholder="e.g. DEV-07" value="${escapeHtml(homeDraft.well)}" />
+              </div>
+
+              ${accessSectionHtml}
+              ${noticeHtml}
 
               <div class="field full" style="margin-top:2px;">
                 <label>Preferred Unit System</label>
@@ -3200,11 +3331,11 @@
               </div>
 
               <div class="field full" style="margin-top:4px;">
-                <button id="btn-home-enter" class="btn btn-primary home-enter-btn" type="submit">Enter Engineering Suite →</button>
+                <button id="btn-home-enter" class="btn btn-primary home-enter-btn" type="submit" ${homeDraft.isVerifying ? 'disabled' : ''}>${homeDraft.isVerifying ? 'Verifying Password...' : 'Enter Engineering Suite →'}</button>
               </div>
             </form>
             <p class="field-hint" style="margin:10px 0 0;line-height:1.45;">
-              Your details stamp automatically onto exported calculation sheets, print PDFs, and saved engineering cases. You can also click any discipline or tool on the right to jump straight in.
+              All fields (<span class="req-star">*</span>) and password verification are compulsory. Clicking <strong>Generate Password</strong> automatically emails your password with <code>ramana.vinod567@gmail.com</code> in copy.
             </p>
           </div>
         </div>
@@ -3238,11 +3369,50 @@
       </div>
     `;
 
-    ['home-engineer', 'home-company', 'home-field', 'home-well'].forEach((id) => {
+    ['home-engineer', 'home-email', 'home-company', 'home-field', 'home-well', 'home-password'].forEach((id) => {
       document.getElementById(id)?.addEventListener('input', (e) => {
         const key = id.replace('home-', '');
         homeDraft[key] = e.target.value;
+        homeDraft.invalidFields = (homeDraft.invalidFields || []).filter((f) => f !== key);
+        e.target.closest('.field')?.classList.remove('is-invalid');
       });
+    });
+
+    document.getElementById('home-email')?.addEventListener('change', () => {
+      // Only re-render if an already-unlocked session needs to lock for a different email
+      if (document.getElementById('btn-home-lock')) render();
+    });
+
+    document.getElementById('btn-home-lock')?.addEventListener('click', lockSuite);
+
+    document.getElementById('btn-gen-password')?.addEventListener('click', async () => {
+      readHomeDomInputs();
+      const invReq = computeInvalidFields(homeDraft, false);
+      if (invReq.length > 0) {
+        homeDraft.invalidFields = invReq;
+        const missingText = PA ? PA.missingDetailFields(homeDraft) : [];
+        homeDraft.authStatus = '';
+        homeDraft.authError = `Please complete all required details before generating a password: ${missingText.join(', ')}.`;
+        render();
+        document.getElementById(`home-${invReq[0]}`)?.focus();
+        return;
+      }
+      homeDraft.isSending = true;
+      homeDraft.authError = '';
+      homeDraft.authStatus = '';
+      render();
+      try {
+        const res = await PA.requestPassword(homeDraft);
+        homeDraft.isSending = false;
+        homeDraft.authStatus = res.message || `Access password sent to ${homeDraft.email} (CC: ${PA.OWNER_CC_EMAIL}). Enter it above to enter the suite.`;
+        showToast('Password emailed');
+        render();
+        document.getElementById('home-password')?.focus();
+      } catch (err) {
+        homeDraft.isSending = false;
+        homeDraft.authError = err.message;
+        render();
+      }
     });
 
     el.querySelectorAll('[data-home-unit]').forEach((btn) => {
@@ -3266,6 +3436,10 @@
     });
 
     document.getElementById('home-form')?.addEventListener('submit', (e) => {
+      e.preventDefault();
+      enterSection(state.homeStartDisc);
+    });
+    document.getElementById('btn-home-enter')?.addEventListener('click', (e) => {
       e.preventDefault();
       enterSection(state.homeStartDisc);
     });
@@ -3324,6 +3498,12 @@
     chartExportSeq = 0;
     chartDataRegistry.clear();
     hideChartTooltip();
+
+    const PA = window.PetroAccess;
+    const isUnlocked = Boolean(PA && PA.isUnlocked());
+    if (state.view !== 'home' && !isUnlocked) {
+      state.view = 'home';
+    }
 
     const isHome = state.view === 'home';
     const homeEl = document.getElementById('home-screen');
@@ -3400,7 +3580,7 @@
         return;
       }
       if (!DISCIPLINES[next]) return;
-      if (state.view === 'home') {
+      if (state.view === 'home' || !(window.PetroAccess && window.PetroAccess.isUnlocked())) {
         enterSection(next);
         return;
       }
@@ -3490,14 +3670,15 @@
     }
     if (snap.dp && window.PetroDP) window.PetroDP.setAllState(snap.dp);
     if (snap.disc && DISCIPLINES[snap.disc]) {
-      state.view = 'app';
+      const unlocked = Boolean(window.PetroAccess && window.PetroAccess.isUnlocked());
+      state.view = unlocked ? 'app' : 'home';
       state.disc = snap.disc;
       if (snap.tool && DISCIPLINES[snap.disc].tabs.some((x) => x.id === snap.tool)) {
         state.tool = snap.tool;
       } else {
         state.tool = DISCIPLINES[snap.disc].tabs[0].id;
       }
-      history.replaceState(null, '', `#${state.disc}/${state.tool}`);
+      if (unlocked) history.replaceState(null, '', `#${state.disc}/${state.tool}`);
     }
     render();
   }
@@ -3505,12 +3686,13 @@
   window.PetroApp = {
     state, DISCIPLINES, U, isSI, unitLabel, toDisp, fromDisp,
     fmt, fmtInput, escapeHtml, showToast, downloadCsv, copySummary,
-    svgPalette, renderLineChart, fieldHtml, bindNum, render, enterSection,
+    svgPalette, renderLineChart, fieldHtml, bindNum, render, enterSection, lockSuite,
     getToolSnapshot, applyToolSnapshot, resetCurrentTool, getAllSnapshot, applyAllSnapshot,
   };
 
   function applyHashRoute(raw) {
     const h = String(raw || '').replace('#', '');
+    const unlocked = Boolean(window.PetroAccess && window.PetroAccess.isUnlocked());
     if (!h || h === 'home') {
       state.view = 'home';
       return;
@@ -3518,12 +3700,26 @@
     if (h.includes('/')) {
       const [d, t] = h.split('/');
       if (DISCIPLINES[d] && DISCIPLINES[d].tabs.some((x) => x.id === t)) {
+        if (!unlocked) {
+          homeDraft.pendingTarget = { disc: d, tool: t };
+          homeDraft.authStatus = `Complete all required details and verify your access password to open ${DISCIPLINES[d].title}.`;
+          state.homeStartDisc = d;
+          state.view = 'home';
+          return;
+        }
         state.view = 'app';
         state.disc = d;
         state.tool = t;
         return;
       }
     } else if (DISCIPLINES.reservoir.tabs.some((x) => x.id === h)) {
+      if (!unlocked) {
+        homeDraft.pendingTarget = { disc: 'reservoir', tool: h };
+        homeDraft.authStatus = 'Complete all required details and verify your access password to enter the suite.';
+        state.homeStartDisc = 'reservoir';
+        state.view = 'home';
+        return;
+      }
       state.view = 'app';
       state.disc = 'reservoir';
       state.tool = h;
@@ -3533,10 +3729,10 @@
   }
 
   function boot() {
-    applyHashRoute(location.hash);
     if (window.PetroWorkspace && window.PetroWorkspace.init) {
       window.PetroWorkspace.init();
     }
+    applyHashRoute(location.hash);
     window.addEventListener('hashchange', () => {
       applyHashRoute(location.hash);
       render();

@@ -2005,6 +2005,47 @@ html.theme-switching .fit-pill {
   transform: scale(0.985);
 }
 
+.req-star {
+  color: var(--danger);
+  margin-left: 2px;
+  font-weight: 700;
+}
+
+.home-pwd-row {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.home-pwd-row input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.home-pwd-row .btn {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.field.is-invalid input {
+  border-color: var(--danger) !important;
+  background: var(--danger-soft) !important;
+}
+
+.home-auth-pill {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--gas-soft);
+  border: 1px solid rgba(37, 105, 75, 0.35);
+  color: var(--gas);
+  font-size: 12px;
+  font-weight: 600;
+}
+
 @media (max-width: 960px) {
   .home-grid {
     grid-template-columns: 1fr;
@@ -2014,6 +2055,9 @@ html.theme-switching .fit-pill {
 @media (max-width: 520px) {
   .home-form {
     grid-template-columns: 1fr;
+  }
+  .home-pwd-row {
+    flex-direction: column;
   }
 }
 
