@@ -255,8 +255,18 @@
   const MOON_SVG = '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 10.2A5.8 5.8 0 0 1 5.8 2.5a5.8 5.8 0 1 0 7.7 7.7Z"/></svg>';
   const SUN_SVG = '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="8" cy="8" r="3"/><path d="M8 1.5v1.5M8 13v1.5M1.5 8H3M13 8h1.5M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M12.6 3.4l-1.1 1.1M4.5 11.5l-1.1 1.1"/></svg>';
 
+  let themeSwitchTimer = null;
+  let drawerCloseTimer = null;
+
   function applyTheme(theme, reRender = false) {
     const t = theme === 'dark' ? 'dark' : 'light';
+    if (reRender) {
+      clearTimeout(themeSwitchTimer);
+      document.documentElement.classList.add('theme-switching');
+      themeSwitchTimer = setTimeout(() => {
+        document.documentElement.classList.remove('theme-switching');
+      }, 280);
+    }
     document.documentElement.dataset.theme = t;
     try { localStorage.setItem(STORAGE_THEME, t); } catch (_) { /* ignore */ }
     const btn = document.getElementById('btn-theme-toggle');
@@ -327,18 +337,30 @@
     const titleEl = document.getElementById('drawer-title');
     const bodyEl = document.getElementById('drawer-body');
     if (!backdrop || !drawer || !titleEl || !bodyEl) return;
+    clearTimeout(drawerCloseTimer);
     titleEl.textContent = title;
     bodyEl.innerHTML = bodyHtml;
     backdrop.hidden = false;
     drawer.hidden = false;
+    void drawer.offsetWidth;
+    backdrop.classList.add('is-open');
+    drawer.classList.add('is-open');
     if (bindFn) bindFn(bodyEl);
   }
 
   function closeDrawer() {
     const backdrop = document.getElementById('drawer-backdrop');
     const drawer = document.getElementById('workspace-drawer');
-    if (backdrop) backdrop.hidden = true;
-    if (drawer) drawer.hidden = true;
+    if (!backdrop || !drawer) return;
+    clearTimeout(drawerCloseTimer);
+    backdrop.classList.remove('is-open');
+    drawer.classList.remove('is-open');
+    drawerCloseTimer = setTimeout(() => {
+      if (!drawer.classList.contains('is-open')) {
+        backdrop.hidden = true;
+        drawer.hidden = true;
+      }
+    }, 230);
   }
 
   function openMetaDrawer() {

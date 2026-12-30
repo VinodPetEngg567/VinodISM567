@@ -3089,12 +3089,30 @@
 
   state.disc = 'reservoir';
 
-  function renderTabs() {
+  let lastDisc = '';
+  let lastRoute = '';
+  let wsAnimTimer = null;
+
+  function renderTabs(discChanged = false) {
     const meta = DISCIPLINES[state.disc];
     const titleEl = document.getElementById('page-title');
     const descEl = document.getElementById('page-desc');
-    if (titleEl) titleEl.textContent = meta.title;
-    if (descEl) descEl.innerHTML = meta.desc;
+    if (titleEl) {
+      titleEl.textContent = meta.title;
+      if (discChanged) {
+        titleEl.classList.remove('intro-enter');
+        void titleEl.offsetWidth;
+        titleEl.classList.add('intro-enter');
+      }
+    }
+    if (descEl) {
+      descEl.innerHTML = meta.desc;
+      if (discChanged) {
+        descEl.classList.remove('intro-enter');
+        void descEl.offsetWidth;
+        descEl.classList.add('intro-enter');
+      }
+    }
 
     const nav = document.getElementById('tool-tabs');
     if (!nav) return;
@@ -3117,13 +3135,19 @@
     chartExportSeq = 0;
     chartDataRegistry.clear();
     hideChartTooltip();
+    const curRoute = `${state.disc}/${state.tool}`;
+    const discChanged = lastDisc !== '' && state.disc !== lastDisc;
+    const routeChanged = curRoute !== lastRoute;
+    lastDisc = state.disc;
+    lastRoute = curRoute;
+
     document.querySelectorAll('.discipline-btn').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.disc === state.disc);
     });
     document.querySelectorAll('.unit-btn').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.unit === state.unit);
     });
-    renderTabs();
+    renderTabs(discChanged);
 
     const ws = document.getElementById('workspace');
     if (state.disc === 'reservoir') {
@@ -3139,6 +3163,13 @@
       window.PetroWorkspace.onRender();
     }
     injectChartExportBars(ws);
+    if (ws && routeChanged) {
+      clearTimeout(wsAnimTimer);
+      ws.classList.remove('ws-enter');
+      void ws.offsetWidth;
+      ws.classList.add('ws-enter');
+      wsAnimTimer = setTimeout(() => { ws.classList.remove('ws-enter'); }, 360);
+    }
   }
 
   document.querySelectorAll('.discipline-btn').forEach((btn) => {

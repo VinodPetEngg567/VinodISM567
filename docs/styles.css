@@ -405,19 +405,41 @@ button, input, select, textarea {
   cursor: pointer;
   white-space: nowrap;
   position: relative;
-  border-bottom: 2px solid transparent;
   margin-bottom: -1px;
-  transition: color var(--transition), border-color var(--transition);
+  transition: color var(--transition), transform 120ms ease;
+}
+
+.tool-tab::after {
+  content: '';
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 0;
+  height: 2px;
+  border-radius: 2px 2px 0 0;
+  background: var(--accent);
+  transform: scaleX(0);
+  transform-origin: center;
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .tool-tab:hover {
   color: var(--text-primary);
 }
 
+.tool-tab:hover::after {
+  transform: scaleX(0.45);
+  opacity: 0.45;
+}
+
 .tool-tab.active {
   color: var(--accent);
-  border-bottom-color: var(--accent);
   font-weight: 600;
+}
+
+.tool-tab.active::after {
+  transform: scaleX(1);
+  opacity: 1;
 }
 
 /* ── Workbench Grid ───────────────────────────────────────────── */
@@ -599,6 +621,13 @@ button, input, select, textarea {
   border-radius: var(--radius-md);
   padding: 12px 15px;
   box-shadow: var(--shadow-xs);
+  transition: transform 160ms ease, border-color 160ms ease, box-shadow 160ms ease;
+}
+
+.kpi-card:hover {
+  transform: translateY(-1px);
+  border-color: var(--border-strong);
+  box-shadow: 0 4px 12px rgba(28, 38, 46, 0.06);
 }
 
 .kpi-card.primary {
@@ -657,12 +686,18 @@ button, input, select, textarea {
   background: var(--bg-surface);
   color: var(--text-primary);
   cursor: pointer;
-  transition: background var(--transition), border-color var(--transition);
+  transition: background var(--transition), border-color var(--transition), transform 110ms ease, box-shadow var(--transition);
 }
 
 .btn:hover {
   background: var(--bg-subtle);
   border-color: var(--text-secondary);
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-xs);
+}
+
+.btn:active {
+  transform: translateY(0) scale(0.985);
 }
 
 .btn-primary {
@@ -1473,6 +1508,12 @@ html[data-theme="dark"] .toast {
   background: rgba(11, 18, 24, 0.52);
   backdrop-filter: blur(2px);
   z-index: 90;
+  opacity: 0;
+  transition: opacity 200ms ease;
+}
+
+.drawer-backdrop.is-open {
+  opacity: 1;
 }
 
 .workspace-drawer {
@@ -1487,6 +1528,14 @@ html[data-theme="dark"] .toast {
   z-index: 95;
   display: flex;
   flex-direction: column;
+  transform: translateX(100%);
+  opacity: 0.94;
+  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease;
+}
+
+.workspace-drawer.is-open {
+  transform: translateX(0);
+  opacity: 1;
 }
 
 .drawer-header {
@@ -1677,6 +1726,121 @@ html[data-theme="dark"] .toast {
   .gh-link span,
   .theme-label {
     display: none;
+  }
+}
+
+/* ── Internal View, Control & Theme Transitions ───────────────── */
+@keyframes wsFadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(7px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes introSlideIn {
+  from {
+    opacity: 0;
+    transform: translateX(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes chartSoftIn {
+  from {
+    opacity: 0.45;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+#workspace.ws-enter > .workbench > .panel:first-child {
+  animation: wsFadeUp 210ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+#workspace.ws-enter .results-stack .kpi-card {
+  animation: wsFadeUp 210ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+#workspace.ws-enter .results-stack .kpi-card:nth-child(2) { animation-delay: 30ms; }
+#workspace.ws-enter .results-stack .kpi-card:nth-child(3) { animation-delay: 60ms; }
+#workspace.ws-enter .results-stack .kpi-card:nth-child(4) { animation-delay: 90ms; }
+
+#workspace.ws-enter .results-stack > .panel,
+#workspace.ws-enter .results-stack > .formula-strip,
+#workspace.ws-enter .util-grid > .panel {
+  animation: wsFadeUp 240ms cubic-bezier(0.22, 1, 0.36, 1) 45ms both;
+}
+
+#workspace.ws-enter .results-stack > .panel:nth-of-type(2) {
+  animation-delay: 85ms;
+}
+
+#page-title.intro-enter,
+#page-desc.intro-enter {
+  animation: introSlideIn 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.chart-wrap svg {
+  animation: chartSoftIn 160ms ease-out;
+}
+
+.workspace-drawer.is-open .drawer-section {
+  animation: wsFadeUp 220ms cubic-bezier(0.22, 1, 0.36, 1) 50ms both;
+}
+
+.workspace-drawer.is-open .drawer-section:nth-child(2) {
+  animation-delay: 95ms;
+}
+
+.data-table tbody tr {
+  transition: background-color 140ms ease;
+}
+
+.data-table tbody tr:hover {
+  background-color: rgba(29, 90, 109, 0.04);
+}
+
+.legend-toggle:hover,
+.chart-export-btn:hover {
+  transform: translateY(-1px);
+}
+
+.legend-toggle:active,
+.chart-export-btn:active,
+.seg-btn:active,
+.discipline-btn:active,
+.unit-btn:active,
+.fluid-btn:active {
+  transform: scale(0.985);
+}
+
+html.theme-switching,
+html.theme-switching body,
+html.theme-switching .site-header,
+html.theme-switching .panel,
+html.theme-switching .kpi-card,
+html.theme-switching .formula-strip,
+html.theme-switching .tool-tabs,
+html.theme-switching .discipline-nav,
+html.theme-switching .seg-control,
+html.theme-switching .notice,
+html.theme-switching .fit-pill {
+  transition: background-color 240ms ease, color 200ms ease, border-color 220ms ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 1ms !important;
+    animation-delay: 0ms !important;
+    transition-duration: 1ms !important;
   }
 }
 
