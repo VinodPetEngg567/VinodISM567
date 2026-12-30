@@ -15,6 +15,8 @@
   };
 
   const state = {
+    view: 'home', // 'home' | 'app'
+    homeStartDisc: 'reservoir',
     unit: 'field', // 'field' | 'si'
     tool: 'volumetrics',
 
@@ -3092,6 +3094,193 @@
   let lastDisc = '';
   let lastRoute = '';
   let wsAnimTimer = null;
+  let homeDraft = { initialized: false, engineer: '', company: '', field: '', well: '' };
+
+  function syncHomeDraftFromWorkspace(force = false) {
+    if (homeDraft.initialized && !force) return;
+    const PW = window.PetroWorkspace;
+    if (PW && PW.hasCustomMeta && PW.hasCustomMeta()) {
+      const m = PW.getMeta();
+      homeDraft.engineer = m.engineer || '';
+      homeDraft.company = m.company || '';
+      homeDraft.field = m.field || '';
+      homeDraft.well = m.well || '';
+    }
+    homeDraft.initialized = true;
+  }
+
+  function saveHomeDetailsFromDom() {
+    const form = document.getElementById('home-form');
+    if (form) {
+      homeDraft.engineer = document.getElementById('home-engineer')?.value ?? homeDraft.engineer;
+      homeDraft.company = document.getElementById('home-company')?.value ?? homeDraft.company;
+      homeDraft.field = document.getElementById('home-field')?.value ?? homeDraft.field;
+      homeDraft.well = document.getElementById('home-well')?.value ?? homeDraft.well;
+    }
+    if (window.PetroWorkspace && window.PetroWorkspace.setMeta) {
+      const hasAny = [homeDraft.engineer, homeDraft.company, homeDraft.field, homeDraft.well].some((v) => String(v || '').trim() !== '');
+      if (hasAny) {
+        window.PetroWorkspace.setMeta({
+          engineer: homeDraft.engineer,
+          company: homeDraft.company,
+          field: homeDraft.field,
+          well: homeDraft.well,
+        });
+      }
+    }
+  }
+
+  function enterSection(disc = state.homeStartDisc || 'reservoir', tool = null) {
+    saveHomeDetailsFromDom();
+    const targetDisc = DISCIPLINES[disc] ? disc : 'reservoir';
+    const validTool = tool && DISCIPLINES[targetDisc].tabs.some((x) => x.id === tool);
+    const targetTool = validTool
+      ? tool
+      : (state.disc === targetDisc && DISCIPLINES[targetDisc].tabs.some((x) => x.id === state.tool)
+          ? state.tool
+          : DISCIPLINES[targetDisc].tabs[0].id);
+    state.view = 'app';
+    state.disc = targetDisc;
+    state.tool = targetTool;
+    history.replaceState(null, '', `#${state.disc}/${state.tool}`);
+    render();
+  }
+
+  function renderHomeScreen(el) {
+    if (!el) return;
+    syncHomeDraftFromWorkspace();
+    const startDisc = DISCIPLINES[state.homeStartDisc] ? state.homeStartDisc : 'reservoir';
+    const discMeta = [
+      { id: 'reservoir', accent: '', title: 'Reservoir Engineering', sub: '5 tools · Volumetrics & Monte Carlo, 6-Fluid PVT, DCA (Arps Exp/Hyp/Harm, PLE, Duong), Near-Wellbore Flow, MDT' },
+      { id: 'drilling', accent: 'oil', title: 'Drilling Engineering', sub: '5 tools · Hydraulics & ECD, Kill Sheet, Mud Weight & Additives, Primary Cementing, Directional Survey (+ Excel)' },
+      { id: 'production', accent: 'gas', title: 'Production Engineering', sub: '4 tools · IPR & Nodal Analysis (4 VLP correlations), Multiphase Choke Flow, Tubing Gradient, API 12J Separator' },
+    ];
+
+    el.innerHTML = `
+      <div class="home-grid">
+        <div class="panel home-setup-card">
+          <div class="panel-header">
+            <h2 class="panel-title">Project &amp; Engineer Details</h2>
+            <span class="inline-badge">Report Header</span>
+          </div>
+          <div class="panel-body">
+            <form id="home-form" class="home-form" autocomplete="on">
+              <div class="field full">
+                <label for="home-engineer">Engineer Name <span class="field-unit">Reports &amp; PDF</span></label>
+                <input id="home-engineer" type="text" placeholder="e.g. Vinod Kumar Madem" value="${escapeHtml(homeDraft.engineer)}" />
+              </div>
+              <div class="field full">
+                <label for="home-company">Company / Asset Team</label>
+                <input id="home-company" type="text" placeholder="e.g. Offshore Exploration &amp; Production" value="${escapeHtml(homeDraft.company)}" />
+              </div>
+              <div class="field">
+                <label for="home-field">Field / Basin</label>
+                <input id="home-field" type="text" placeholder="e.g. Offshore Block A-4" value="${escapeHtml(homeDraft.field)}" />
+              </div>
+              <div class="field">
+                <label for="home-well">Well Name / ID</label>
+                <input id="home-well" type="text" placeholder="e.g. DEV-07" value="${escapeHtml(homeDraft.well)}" />
+              </div>
+
+              <div class="field full" style="margin-top:2px;">
+                <label>Preferred Unit System</label>
+                <div class="seg-control" style="margin-bottom:0;">
+                  <button class="seg-btn ${state.unit === 'field' ? 'active' : ''}" type="button" data-home-unit="field">Oilfield (STB, ft, psi)</button>
+                  <button class="seg-btn ${state.unit === 'si' ? 'active' : ''}" type="button" data-home-unit="si">SI / Metric (m³, m, bar)</button>
+                </div>
+              </div>
+
+              <div class="field full">
+                <label>Enter Into Section</label>
+                <div class="seg-control" style="margin-bottom:0;">
+                  <button class="seg-btn ${startDisc === 'reservoir' ? 'active' : ''}" type="button" data-home-disc="reservoir">Reservoir</button>
+                  <button class="seg-btn ${startDisc === 'drilling' ? 'active' : ''}" type="button" data-home-disc="drilling">Drilling</button>
+                  <button class="seg-btn ${startDisc === 'production' ? 'active' : ''}" type="button" data-home-disc="production">Production</button>
+                </div>
+              </div>
+
+              <div class="field full" style="margin-top:4px;">
+                <button id="btn-home-enter" class="btn btn-primary home-enter-btn" type="submit">Enter Engineering Suite →</button>
+              </div>
+            </form>
+            <p class="field-hint" style="margin:10px 0 0;line-height:1.45;">
+              Your details stamp automatically onto exported calculation sheets, print PDFs, and saved engineering cases. You can also click any discipline or tool on the right to jump straight in.
+            </p>
+          </div>
+        </div>
+
+        <div class="home-overview">
+          <div class="home-hero">
+            <div class="home-eyebrow">Petroleum Engineering Suite</div>
+            <h1 class="home-title">Oil &amp; Gas Calculators</h1>
+            <p class="home-desc">
+              Verified Reservoir, Drilling, and Production workflows with live Oilfield ↔ SI unit conversion, interactive diagnostics, Excel history &amp; survey import, and PNG / JPG / XLSX export.
+            </p>
+          </div>
+
+          <div class="home-disc-cards">
+            ${discMeta.map((dm) => `
+              <div class="home-disc-card ${dm.accent}">
+                <div class="home-disc-head">
+                  <h3 class="home-disc-title">${escapeHtml(dm.title)}</h3>
+                  <button class="btn btn-sm" type="button" data-home-go="${dm.id}">Open Section →</button>
+                </div>
+                <p class="home-disc-sub">${escapeHtml(dm.sub)}</p>
+                <div class="home-chips">
+                  ${DISCIPLINES[dm.id].tabs.map((tb) => `
+                    <button class="home-chip" type="button" data-home-jump="${dm.id}/${tb.id}">${escapeHtml(tb.label)}</button>
+                  `).join('')}
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      </div>
+    `;
+
+    ['home-engineer', 'home-company', 'home-field', 'home-well'].forEach((id) => {
+      document.getElementById(id)?.addEventListener('input', (e) => {
+        const key = id.replace('home-', '');
+        homeDraft[key] = e.target.value;
+      });
+    });
+
+    el.querySelectorAll('[data-home-unit]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const u = btn.dataset.homeUnit;
+        if (u && u !== state.unit) {
+          state.unit = u;
+          render();
+          showToast(`Preferred units set to ${u === 'si' ? 'SI / Metric' : 'Oilfield'}`);
+        }
+      });
+    });
+
+    el.querySelectorAll('[data-home-disc]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.homeStartDisc = btn.dataset.homeDisc;
+        el.querySelectorAll('[data-home-disc]').forEach((b) => {
+          b.classList.toggle('active', b.dataset.homeDisc === state.homeStartDisc);
+        });
+      });
+    });
+
+    document.getElementById('home-form')?.addEventListener('submit', (e) => {
+      e.preventDefault();
+      enterSection(state.homeStartDisc);
+    });
+
+    el.querySelectorAll('[data-home-go]').forEach((btn) => {
+      btn.addEventListener('click', () => enterSection(btn.dataset.homeGo));
+    });
+
+    el.querySelectorAll('[data-home-jump]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const [d, t] = btn.dataset.homeJump.split('/');
+        enterSection(d, t);
+      });
+    });
+  }
 
   function renderTabs(discChanged = false) {
     const meta = DISCIPLINES[state.disc];
@@ -3135,21 +3324,47 @@
     chartExportSeq = 0;
     chartDataRegistry.clear();
     hideChartTooltip();
+
+    const isHome = state.view === 'home';
+    const homeEl = document.getElementById('home-screen');
+    const introEl = document.querySelector('.page-intro');
+    const tabsEl = document.getElementById('tool-tabs');
+    const ws = document.getElementById('workspace');
+
+    document.querySelectorAll('.discipline-btn').forEach((btn) => {
+      const isBtnHome = btn.dataset.disc === 'home';
+      btn.classList.toggle('active', isHome ? isBtnHome : btn.dataset.disc === state.disc);
+    });
+    document.querySelectorAll('.unit-btn').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.unit === state.unit);
+    });
+
+    if (homeEl) homeEl.hidden = !isHome;
+    if (introEl) introEl.hidden = isHome;
+    if (tabsEl) tabsEl.hidden = isHome;
+    if (ws) ws.hidden = isHome;
+
+    if (isHome) {
+      const enteredHome = lastRoute !== 'home';
+      lastRoute = 'home';
+      lastDisc = '';
+      renderHomeScreen(homeEl);
+      if (homeEl && enteredHome) {
+        homeEl.classList.remove('home-enter');
+        void homeEl.offsetWidth;
+        homeEl.classList.add('home-enter');
+      }
+      return;
+    }
+
     const curRoute = `${state.disc}/${state.tool}`;
     const discChanged = lastDisc !== '' && state.disc !== lastDisc;
     const routeChanged = curRoute !== lastRoute;
     lastDisc = state.disc;
     lastRoute = curRoute;
 
-    document.querySelectorAll('.discipline-btn').forEach((btn) => {
-      btn.classList.toggle('active', btn.dataset.disc === state.disc);
-    });
-    document.querySelectorAll('.unit-btn').forEach((btn) => {
-      btn.classList.toggle('active', btn.dataset.unit === state.unit);
-    });
     renderTabs(discChanged);
 
-    const ws = document.getElementById('workspace');
     if (state.disc === 'reservoir') {
       if (state.tool === 'volumetrics') renderVolumetrics(ws);
       else if (state.tool === 'pvt') renderPvt(ws);
@@ -3175,11 +3390,36 @@
   document.querySelectorAll('.discipline-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
       const next = btn.dataset.disc;
-      if (!next || !DISCIPLINES[next] || next === state.disc) return;
+      if (!next) return;
+      if (next === 'home') {
+        if (state.view !== 'home') {
+          state.view = 'home';
+          history.replaceState(null, '', '#home');
+          render();
+        }
+        return;
+      }
+      if (!DISCIPLINES[next]) return;
+      if (state.view === 'home') {
+        enterSection(next);
+        return;
+      }
+      if (next === state.disc) return;
       state.disc = next;
       state.tool = DISCIPLINES[next].tabs[0].id;
       history.replaceState(null, '', `#${state.disc}/${state.tool}`);
       render();
+    });
+  });
+
+  document.querySelectorAll('.brand-home, .brand-name').forEach((link) => {
+    link.addEventListener('click', (e) => {
+      e.preventDefault();
+      if (state.view !== 'home') {
+        state.view = 'home';
+        history.replaceState(null, '', '#home');
+        render();
+      }
     });
   });
 
@@ -3250,6 +3490,7 @@
     }
     if (snap.dp && window.PetroDP) window.PetroDP.setAllState(snap.dp);
     if (snap.disc && DISCIPLINES[snap.disc]) {
+      state.view = 'app';
       state.disc = snap.disc;
       if (snap.tool && DISCIPLINES[snap.disc].tabs.some((x) => x.id === snap.tool)) {
         state.tool = snap.tool;
@@ -3264,25 +3505,42 @@
   window.PetroApp = {
     state, DISCIPLINES, U, isSI, unitLabel, toDisp, fromDisp,
     fmt, fmtInput, escapeHtml, showToast, downloadCsv, copySummary,
-    svgPalette, renderLineChart, fieldHtml, bindNum, render,
+    svgPalette, renderLineChart, fieldHtml, bindNum, render, enterSection,
     getToolSnapshot, applyToolSnapshot, resetCurrentTool, getAllSnapshot, applyAllSnapshot,
   };
 
-  function boot() {
-    const rawHash = location.hash.replace('#', '');
-    if (rawHash.includes('/')) {
-      const [d, t] = rawHash.split('/');
+  function applyHashRoute(raw) {
+    const h = String(raw || '').replace('#', '');
+    if (!h || h === 'home') {
+      state.view = 'home';
+      return;
+    }
+    if (h.includes('/')) {
+      const [d, t] = h.split('/');
       if (DISCIPLINES[d] && DISCIPLINES[d].tabs.some((x) => x.id === t)) {
+        state.view = 'app';
         state.disc = d;
         state.tool = t;
+        return;
       }
-    } else if (DISCIPLINES.reservoir.tabs.some((x) => x.id === rawHash)) {
+    } else if (DISCIPLINES.reservoir.tabs.some((x) => x.id === h)) {
+      state.view = 'app';
       state.disc = 'reservoir';
-      state.tool = rawHash;
+      state.tool = h;
+      return;
     }
+    state.view = 'home';
+  }
+
+  function boot() {
+    applyHashRoute(location.hash);
     if (window.PetroWorkspace && window.PetroWorkspace.init) {
       window.PetroWorkspace.init();
     }
+    window.addEventListener('hashchange', () => {
+      applyHashRoute(location.hash);
+      render();
+    });
     render();
   }
 

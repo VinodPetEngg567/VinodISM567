@@ -1844,6 +1844,179 @@ html.theme-switching .fit-pill {
   }
 }
 
+/* ── Home / Study Setup Welcome Screen ────────────────────────── */
+.home-screen[hidden],
+.page-intro[hidden],
+.tool-tabs[hidden],
+#workspace[hidden] {
+  display: none !important;
+}
+
+.home-screen {
+  max-width: 1180px;
+  margin: 10px auto 28px;
+}
+
+.home-screen.home-enter {
+  animation: wsFadeUp 230ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.home-grid {
+  display: grid;
+  grid-template-columns: minmax(320px, 420px) minmax(0, 1fr);
+  gap: 24px;
+  align-items: start;
+}
+
+.home-setup-card {
+  border-top: 3px solid var(--accent);
+}
+
+.home-form {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.home-enter-btn {
+  width: 100%;
+  justify-content: center;
+  padding: 10px 16px;
+  font-size: 13.5px;
+  font-weight: 600;
+  margin-top: 4px;
+}
+
+.home-overview {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.home-hero {
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 20px 22px;
+  box-shadow: var(--shadow-xs);
+}
+
+.home-eyebrow {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--accent);
+  margin-bottom: 6px;
+}
+
+.home-title {
+  margin: 0 0 6px;
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--text-primary);
+}
+
+.home-desc {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--text-secondary);
+}
+
+.home-disc-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.home-disc-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-left: 3.5px solid var(--accent);
+  border-radius: var(--radius-md);
+  padding: 14px 18px;
+  box-shadow: var(--shadow-xs);
+  transition: transform 160ms ease, border-color 160ms ease, box-shadow 160ms ease;
+}
+
+.home-disc-card.oil {
+  border-left-color: var(--oil);
+}
+
+.home-disc-card.gas {
+  border-left-color: var(--gas);
+}
+
+.home-disc-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--border-strong);
+  box-shadow: 0 6px 16px rgba(28, 38, 46, 0.06);
+}
+
+.home-disc-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 6px;
+}
+
+.home-disc-title {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.home-disc-sub {
+  margin: 0 0 10px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.home-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.home-chip {
+  border: 1px solid var(--border);
+  background: var(--bg-input);
+  color: var(--text-primary);
+  border-radius: var(--radius-sm);
+  padding: 4px 9px;
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background var(--transition), border-color var(--transition), color var(--transition), transform 110ms ease;
+}
+
+.home-chip:hover {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+  transform: translateY(-1px);
+}
+
+.home-chip:active {
+  transform: scale(0.985);
+}
+
+@media (max-width: 960px) {
+  .home-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 520px) {
+  .home-form {
+    grid-template-columns: 1fr;
+  }
+}
+
 /* ── Formal Calculation Sheet Print / PDF Layout ──────────────── */
 @media print {
   * {
@@ -1855,6 +2028,7 @@ html.theme-switching .fit-pill {
     color: #13202a !important;
     font-size: 11pt;
   }
+  .home-screen,
   .site-header,
   .study-actions,
   .meta-edit-btn,

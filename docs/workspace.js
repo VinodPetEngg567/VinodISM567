@@ -611,6 +611,24 @@
 
   window.PetroWorkspace = {
     init,
+    hasCustomMeta() {
+      try { return Boolean(localStorage.getItem(STORAGE_META)); } catch (_) { return false; }
+    },
+    getMeta() {
+      return { ...studyMeta };
+    },
+    setMeta(nextMeta = {}) {
+      studyMeta = {
+        field: (nextMeta.field || '').trim() || DEFAULT_META.field,
+        well: (nextMeta.well || '').trim() || DEFAULT_META.well,
+        engineer: (nextMeta.engineer || '').trim() || DEFAULT_META.engineer,
+        company: (nextMeta.company || '').trim() || DEFAULT_META.company,
+      };
+      persistMeta();
+      renderStudyMetaBar();
+      updatePrintHeader();
+      return { ...studyMeta };
+    },
     getEquations(tool) {
       return EQUATION_DOCS[tool] || [];
     },
