@@ -1427,7 +1427,7 @@
       bindNum('v-z', (x) => { v.zFactor = x; });
       bindNum('v-bg', (x) => { v.bgRcfScf = x; });
       bindNum('v-grf', (x) => { v.gasRfPct = x; });
-      document.getElementById('btn-copy-vol')?.addEventListener('click', () => copySummary([`Oil & Gas Technical Calculator — Volumetrics (${isOil ? 'Oil' : 'Gas'})`]));
+      document.getElementById('btn-copy-vol')?.addEventListener('click', () => copySummary([`Oil & Gas Calculators — Volumetrics (${isOil ? 'Oil' : 'Gas'})`]));
     } else {
       ws.querySelectorAll('[data-mc-target]').forEach((b) => b.onclick = () => { v.mcTarget = b.dataset.mcTarget; render(); });
       ws.querySelectorAll('[data-mc-dist]').forEach((s) => s.addEventListener('change', () => {
@@ -1472,7 +1472,7 @@
         if (!mcResultDisp || !mcActiveDisp) return;
         const metricLabel = v.mcTarget === 'recoverable' ? 'Recoverable' : 'In-Place';
         const rows = [
-          ['Oil & Gas Technical Calculator — Monte Carlo Volumetrics', isOil ? 'Oil' : 'Gas', `N=${mcResultDisp.iterations}`, `seed=${mcResultDisp.seed}`, `corr_phi_sw=${v.mcCorr.phiSw}`, `corr_phi_h=${v.mcCorr.phiH}`, `corr_a_h=${v.mcCorr.aH}`],
+          ['Oil & Gas Calculators — Monte Carlo Volumetrics', isOil ? 'Oil' : 'Gas', `N=${mcResultDisp.iterations}`, `seed=${mcResultDisp.seed}`, `corr_phi_sw=${v.mcCorr.phiSw}`, `corr_phi_h=${v.mcCorr.phiH}`, `corr_a_h=${v.mcCorr.aH}`],
           [],
           ['Metric', `P99 (${mcUnitStr})`, `P90 (${mcUnitStr})`, `P75 (${mcUnitStr})`, `P50 (${mcUnitStr})`, `P25 (${mcUnitStr})`, `P10 (${mcUnitStr})`, `P01 (${mcUnitStr})`, `Mean (${mcUnitStr})`, `StdDev (${mcUnitStr})`, 'P10/P90'],
           ['In-Place', mcResultDisp.inPlace.p99.toFixed(4), mcResultDisp.inPlace.p90.toFixed(4), mcResultDisp.inPlace.p75.toFixed(4), mcResultDisp.inPlace.p50.toFixed(4), mcResultDisp.inPlace.p25.toFixed(4), mcResultDisp.inPlace.p10.toFixed(4), mcResultDisp.inPlace.p01.toFixed(4), mcResultDisp.inPlace.mean.toFixed(4), mcResultDisp.inPlace.std.toFixed(4), mcResultDisp.inPlace.p10P90Ratio.toFixed(4)],
@@ -1493,7 +1493,7 @@
           ? ` | Corr(φ-Sw=${v.mcCorr.phiSw}, φ-h=${v.mcCorr.phiH}, A-h=${v.mcCorr.aH})`
           : '';
         copySummary([
-          `Oil & Gas Technical Calculator — Monte Carlo Volumetrics (${isOil ? 'Oil' : 'Gas'} ${t})`,
+          `Oil & Gas Calculators — Monte Carlo Volumetrics (${isOil ? 'Oil' : 'Gas'} ${t})`,
           `Trials: ${mcResultDisp.iterations} | Seed: ${mcResultDisp.seed}${cTxt}`,
           `P90: ${fmt(mcActiveDisp.p90, 2)} ${mcUnitStr} | P50: ${fmt(mcActiveDisp.p50, 2)} ${mcUnitStr} | P10: ${fmt(mcActiveDisp.p10, 2)} ${mcUnitStr}`,
           `Mean: ${fmt(mcActiveDisp.mean, 2)} ± ${fmt(mcActiveDisp.std, 2)} ${mcUnitStr} | P10/P90: ${fmt(mcActiveDisp.p10P90Ratio, 2)}×`,
@@ -1913,7 +1913,7 @@
     bindNum('wb-ks', (x) => { f.kSkinMd = x; });
     bindNum('wb-rs', (x) => { f.rSkinFt = fromDisp.len(x); });
     bindNum('wb-s', (x) => { f.skin = x; });
-    document.getElementById('btn-copy-wb')?.addEventListener('click', () => copySummary([`Oil & Gas Technical Calculator — Near-Wellbore Flow (${f.regime})`]));
+    document.getElementById('btn-copy-wb')?.addEventListener('click', () => copySummary([`Oil & Gas Calculators — Near-Wellbore Flow (${f.regime})`]));
   }
 
   /* ── Tool 5: MDT Analysis (Excel/CSV) & General PVT Utilities ──── */

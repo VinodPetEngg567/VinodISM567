@@ -462,7 +462,7 @@
 
       body.querySelector('#btn-proj-export')?.addEventListener('click', () => {
         const payload = {
-          app: 'Oil & Gas Technical Calculator PRO',
+          app: 'Oil & Gas Calculators',
           version: '1.0',
           exportedAt: new Date().toISOString(),
           studyMeta,

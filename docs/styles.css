@@ -120,9 +120,14 @@ button, input, select, textarea {
   display: flex;
   align-items: center;
   gap: 10px;
-  text-decoration: none;
   color: inherit;
   flex-shrink: 0;
+}
+
+.brand-home {
+  display: inline-flex;
+  text-decoration: none;
+  color: inherit;
 }
 
 .brand-mark {
@@ -139,20 +144,45 @@ button, input, select, textarea {
 .brand-text {
   display: flex;
   flex-direction: column;
-  line-height: 1.15;
+  line-height: 1.2;
 }
 
 .brand-name {
   font-weight: 600;
-  font-size: 14px;
+  font-size: 14.5px;
   letter-spacing: -0.015em;
   white-space: nowrap;
+  text-decoration: none;
+  color: var(--text-primary);
+}
+
+.brand-name:hover {
+  color: var(--accent);
 }
 
 .brand-sub {
   font-size: 11px;
   color: var(--text-muted);
-  font-family: var(--font-mono);
+  font-family: var(--font-sans);
+}
+
+.brand-author-link {
+  color: var(--accent);
+  font-weight: 600;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.brand-author-link:hover {
+  text-decoration: underline;
+  color: var(--accent-hover);
+}
+
+.brand-li-icon {
+  vertical-align: -1px;
+  opacity: 0.9;
 }
 
 .discipline-nav {

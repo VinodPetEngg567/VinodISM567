@@ -1,4 +1,4 @@
-# Oil & Gas Technical Calculator
+# Oil & Gas Calculators
 
 [![CI](https://github.com/VinodPetEngg567/VinodISM567/actions/workflows/ci.yml/badge.svg)](https://github.com/VinodPetEngg567/VinodISM567/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-0b5d6b.svg)](LICENSE)
@@ -45,5 +45,5 @@ python scripts/verify_parity.py
 
 ## Author & License
 
-**Vinod Kumar Madem** — Petroleum Engineer · Mumbai · [@VinodPetEngg567](https://github.com/VinodPetEngg567)  
+**Vinod Kumar Madem** — Petroleum Engineer · Mumbai · [LinkedIn](https://www.linkedin.com/in/vinod-kumar-madem-b60145179) · [GitHub (@VinodPetEngg567)](https://github.com/VinodPetEngg567)  
 Released under the [MIT License](LICENSE).

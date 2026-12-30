@@ -366,7 +366,7 @@
             ctx.font = '10px Arial, Helvetica, sans-serif';
             ctx.textBaseline = 'middle';
             ctx.textAlign = 'left';
-            ctx.fillText('Oil & Gas Technical Calculator', padX, headH + svgH + 14);
+            ctx.fillText('Oil & Gas Calculators', padX, headH + svgH + 14);
             ctx.textAlign = 'right';
             ctx.fillText(dateStr, svgW + padX, headH + svgH + 14);
 
