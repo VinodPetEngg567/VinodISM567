@@ -259,8 +259,21 @@
     };
   }
 
-  function minimumCurvatureSurvey(stations) {
+  const SURVEY_METHODS = {
+    minimum_curvature: 'Minimum Curvature (API)',
+    average_angle: 'Average Angle',
+    radius_of_curvature: 'Radius of Curvature',
+    tangential: 'Tangential',
+  };
+
+  function shortestDeltaRad(a1, a2) {
+    const twoPi = 2.0 * Math.PI;
+    return (((a2 - a1 + Math.PI) % twoPi) + twoPi) % twoPi - Math.PI;
+  }
+
+  function computeSurveyMethod(stations, method = 'minimum_curvature') {
     if (!Array.isArray(stations) || stations.length < 2) throw new Error('At least 2 survey stations are required.');
+    if (!SURVEY_METHODS[method]) throw new Error(`Unknown directional survey method: ${method}`);
     const ordered = [...stations].sort((a, b) => Number(a.mdFt) - Number(b.mdFt));
     const rad = (deg) => (deg * Math.PI) / 180;
     const deg = (r) => (r * 180) / Math.PI;
@@ -276,10 +289,51 @@
       const a1 = rad(Number(s1.aziDeg)), a2 = rad(Number(s2.aziDeg));
       const cosDl = Math.max(-1, Math.min(1, Math.cos(i2 - i1) - Math.sin(i1) * Math.sin(i2) * (1 - Math.cos(a2 - a1))));
       const dl = Math.acos(cosDl);
-      const rf = dl < 1e-6 ? 1.0 : (2.0 / dl) * Math.tan(dl / 2.0);
-      tvd += 0.5 * dMd * (Math.cos(i1) + Math.cos(i2)) * rf;
-      north += 0.5 * dMd * (Math.sin(i1) * Math.cos(a1) + Math.sin(i2) * Math.cos(a2)) * rf;
-      east += 0.5 * dMd * (Math.sin(i1) * Math.sin(a1) + Math.sin(i2) * Math.sin(a2)) * rf;
+
+      let dTvd, dN, dE;
+      if (method === 'tangential') {
+        dTvd = dMd * Math.cos(i2);
+        dN = dMd * Math.sin(i2) * Math.cos(a2);
+        dE = dMd * Math.sin(i2) * Math.sin(a2);
+      } else if (method === 'average_angle') {
+        const iAvg = 0.5 * (i1 + i2);
+        const da = shortestDeltaRad(a1, a2);
+        const aAvg = a1 + 0.5 * da;
+        dTvd = dMd * Math.cos(iAvg);
+        dN = dMd * Math.sin(iAvg) * Math.cos(aAvg);
+        dE = dMd * Math.sin(iAvg) * Math.sin(aAvg);
+      } else if (method === 'radius_of_curvature') {
+        const di = i2 - i1;
+        const da = shortestDeltaRad(a1, a2);
+        const a2Unwrap = a1 + da;
+        let horizFactor;
+        if (Math.abs(di) < 1e-7) {
+          dTvd = dMd * Math.cos(i1);
+          horizFactor = Math.sin(i1);
+        } else {
+          dTvd = dMd * (Math.sin(i2) - Math.sin(i1)) / di;
+          horizFactor = (Math.cos(i1) - Math.cos(i2)) / di;
+        }
+        let nFactor, eFactor;
+        if (Math.abs(da) < 1e-7) {
+          nFactor = Math.cos(a1);
+          eFactor = Math.sin(a1);
+        } else {
+          nFactor = (Math.sin(a2Unwrap) - Math.sin(a1)) / da;
+          eFactor = (Math.cos(a1) - Math.cos(a2Unwrap)) / da;
+        }
+        dN = dMd * horizFactor * nFactor;
+        dE = dMd * horizFactor * eFactor;
+      } else {
+        const rf = dl < 1e-6 ? 1.0 : (2.0 / dl) * Math.tan(dl / 2.0);
+        dTvd = 0.5 * dMd * (Math.cos(i1) + Math.cos(i2)) * rf;
+        dN = 0.5 * dMd * (Math.sin(i1) * Math.cos(a1) + Math.sin(i2) * Math.cos(a2)) * rf;
+        dE = 0.5 * dMd * (Math.sin(i1) * Math.sin(a1) + Math.sin(i2) * Math.sin(a2)) * rf;
+      }
+
+      tvd += dTvd;
+      north += dN;
+      east += dE;
       const closureFt = Math.hypot(north, east);
       const closureAziDeg = (deg(Math.atan2(east, north)) + 360) % 360;
       const dlsDeg100ft = deg(dl) * (100.0 / dMd);
@@ -288,9 +342,19 @@
     return out;
   }
 
+  function compareSurveyMethods(stations) {
+    const res = {};
+    for (const m of Object.keys(SURVEY_METHODS)) res[m] = computeSurveyMethod(stations, m);
+    return res;
+  }
+
+  function minimumCurvatureSurvey(stations) {
+    return computeSurveyMethod(stations, 'minimum_curvature');
+  }
+
   return {
-    WEIGHTING_AGENTS, MUD_ADDITIVES,
+    WEIGHTING_AGENTS, MUD_ADDITIVES, SURVEY_METHODS,
     calculateHydraulics, calculateKillSheet, weightUpMud, diluteMud, blendTwoMuds, formulateMudRecipe,
-    calculateCementJob, minimumCurvatureSurvey,
+    calculateCementJob, computeSurveyMethod, compareSurveyMethods, minimumCurvatureSurvey,
   };
 });

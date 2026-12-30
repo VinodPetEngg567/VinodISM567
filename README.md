@@ -25,7 +25,7 @@ A dual-unit (**Oilfield** & **SI / Metric**) commercial-grade petroleum engineer
 - **Well Control / Kill Sheet** — Pore pressure, KMW, MAASP, ICP/FCP, strokes to bit & Wait-and-Weight drillpipe step-down schedule
 - **Mud Weight & Additives** — Multi-additive formulation builder (`Fresh Water`, `KCl`/`CaCl₂ Brines`, `Diesel/Base Oil`, `Barite`, `Hematite`, `CaCO₃`, `Bentonite`, `NaCl`) with exact mass/volume balance, OWR, solids % & CSV export; plus Weight Up, Dilute & Blend modes
 - **Cementing** — Primary Lead/Tail casing cement job designer with open-hole excess, shoe track, mix water, displacement strokes, pump time, lift pressure & wellbore cross-section SVG schematic
-- **Directional Survey** — API Minimum Curvature Method (TVD, North, East, Closure, Closure Azimuth, DLS °/100ft) with vertical section trajectory chart & CSV export
+- **Directional Survey** — **Minimum Curvature (API)**, **Average Angle**, **Radius of Curvature**, and **Tangential** methods with shortest-arc `0°/360°` azimuth wrap-around, 4-method overlay trajectory plot, TD comparison table (`ΔTVD` & `ΔDeparture` vs. Minimum Curvature), DLS (°/100ft) & CSV export
 
 ### 3. Production Engineering (`petrocalc/production/`)
 - **IPR & Nodal Analysis** — 5 Oil IPR models (**Vogel**, **Composite Darcy+Vogel**, **Standing w/ FE**, **Wiggins 3-Phase**, **Fetkovich Oil**) + **Fetkovich Gas**, paired with 4 VLP tubing intake correlations (**Homogeneous**, **Poettmann-Carpenter**, **Hagedorn-Brown**, **Beggs & Brill**) and full 4-curve Nodal comparison

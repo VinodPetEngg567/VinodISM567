@@ -12,9 +12,11 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from petrocalc.drilling import (
+    SURVEY_METHODS,
     calculate_cement_job,
     calculate_hydraulics,
     calculate_kill_sheet,
+    compare_survey_methods,
     formulate_mud_recipe,
     minimum_curvature_survey,
     weight_up_mud,
@@ -103,6 +105,11 @@ const out = {
     dispFluidPpg: 10.0, pumpRateBpm: 5.0, pumpOutputBblStk: 0.117,
   }),
   dir: D.minimumCurvatureSurvey([{ mdFt: 0, incDeg: 0, aziDeg: 0 }, { mdFt: 1000, incDeg: 30, aziDeg: 90 }, { mdFt: 2000, incDeg: 60, aziDeg: 90 }]),
+  dirComp: D.compareSurveyMethods([
+    { mdFt: 0, incDeg: 0, aziDeg: 0 },
+    { mdFt: 1500, incDeg: 25, aziDeg: 350 },
+    { mdFt: 3000, incDeg: 55, aziDeg: 20 },
+  ]),
   iprRes, vlpRes,
   choke: P.calculateChoke({ solveFor: 'rate', correlation: 'gilbert', whpPsia: 520, glrScfStb: 650, choke64ths: 32 }),
   tub: P.calculateProductionAndTubing({ oilRateStbD: 850, waterRateStbD: 220, gasRateMscfD: 700, oilApi: 34, whpPsia: 360, tvdFt: 8200 }),
@@ -181,6 +188,14 @@ def main() -> None:
 
     py_dir = minimum_curvature_survey([{"md_ft": 0, "inc_deg": 0, "azi_deg": 0}, {"md_ft": 1000, "inc_deg": 30, "azi_deg": 90}, {"md_ft": 2000, "inc_deg": 60, "azi_deg": 90}])
     check_close("Survey TVD", py_dir[-1].tvd_ft, js["dir"][-1]["tvdFt"])
+    py_dir_comp = compare_survey_methods([{"md_ft": 0, "inc_deg": 0, "azi_deg": 0}, {"md_ft": 1500, "inc_deg": 25, "azi_deg": 350}, {"md_ft": 3000, "inc_deg": 55, "azi_deg": 20}])
+    for method in SURVEY_METHODS:
+        py_last = py_dir_comp[method][-1]
+        js_last = js["dirComp"][method][-1]
+        check_close(f"Survey[{method}] TVD", py_last.tvd_ft, js_last["tvdFt"])
+        check_close(f"Survey[{method}] North", py_last.north_ft, js_last["northFt"])
+        check_close(f"Survey[{method}] East", py_last.east_ft, js_last["eastFt"])
+        check_close(f"Survey[{method}] Closure", py_last.closure_ft, js_last["closureFt"])
 
     for k in IPR_OIL_MODELS:
         py_i = calculate_oil_ipr(3400, 1700, 720, 2400, 2600, ipr_model=k, flow_efficiency=0.9, n_exp=0.85, whp_psia=280, tvd_ft=6600, md_ft=7100, vlp_model="beggs_brill")

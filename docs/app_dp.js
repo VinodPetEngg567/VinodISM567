@@ -35,6 +35,7 @@
       { mdFt: 6500, incDeg: 45, aziDeg: 72 },
       { mdFt: 8000, incDeg: 60, aziDeg: 75 },
     ],
+    dirOpts: { method: 'minimum_curvature', compareAll: true },
     ipr: {
       fluid: 'oil', iprModel: 'composite', vlpModel: 'beggs_brill', compareVlps: true,
       pRes: 3400, pwfTarget: 1700, testRate: 720, testPwf: 2400, pb: 2600, fe: 0.9, nExp: 0.85,
@@ -505,36 +506,107 @@
 
   /* ── Drilling 5: Directional Survey ────────────────────────────── */
   function renderDirectional(ws, A) {
+    const opts = dpState.dirOpts || (dpState.dirOpts = { method: 'minimum_curvature', compareAll: true });
+    const methodColors = {
+      minimum_curvature: '#1d5a6d',
+      radius_of_curvature: '#25694b',
+      average_angle: '#9c5319',
+      tangential: '#6b7280',
+    };
+    const methodDash = {
+      minimum_curvature: '',
+      radius_of_curvature: '6 3',
+      average_angle: '3 3',
+      tangential: '8 4',
+    };
     let resHtml = '';
     try {
-      const pts = D.minimumCurvatureSurvey(dpState.dir);
+      const allMethods = D.compareSurveyMethods(dpState.dir);
+      const pts = allMethods[opts.method] || allMethods.minimum_curvature;
+      const mcPts = allMethods.minimum_curvature;
       const last = pts[pts.length - 1];
+      const mcLast = mcPts[mcPts.length - 1];
       const maxDls = Math.max(...pts.map((p) => p.dlsDeg100ft));
+      const methodKeys = Object.keys(D.SURVEY_METHODS);
+      const plottedKeys = opts.compareAll ? methodKeys : [opts.method];
+
+      const maxDep = Math.max(100, ...plottedKeys.flatMap((m) => allMethods[m].map((p) => A.toDisp.len(p.closureFt))));
+      const maxTvd = Math.max(100, ...plottedKeys.flatMap((m) => allMethods[m].map((p) => A.toDisp.len(p.tvdFt))));
+
+      const series = plottedKeys.map((m) => ({
+        name: D.SURVEY_METHODS[m],
+        points: allMethods[m].map((p) => ({ x: A.toDisp.len(p.closureFt), y: A.toDisp.len(p.tvdFt) })),
+        color: methodColors[m],
+        width: m === opts.method ? 2.6 : 1.7,
+        dash: m === opts.method ? '' : methodDash[m],
+      }));
+
       const chart = A.renderLineChart({
-        series: [{ points: pts.map((p) => ({ x: A.toDisp.len(p.closureFt), y: A.toDisp.len(p.tvdFt) })), color: '#0b5d6b', width: 2.6 }],
-        scatter: pts.map((p) => ({ x: A.toDisp.len(p.closureFt), y: A.toDisp.len(p.tvdFt), color: '#b2630e' })),
+        series,
+        scatter: pts.map((p) => ({ x: A.toDisp.len(p.closureFt), y: A.toDisp.len(p.tvdFt), color: methodColors[opts.method] })),
         invertY: true, xLabel: `Departure (${A.unitLabel.len()})`, yLabel: `TVD (${A.unitLabel.len()})`,
-        xMin: 0, xMax: Math.max(100, A.toDisp.len(last.closureFt) * 1.15), yMin: 0, yMax: A.toDisp.len(last.tvdFt) * 1.08,
+        xMin: 0, xMax: maxDep * 1.12, yMin: 0, yMax: maxTvd * 1.08,
         xFormat: (v) => A.fmt(v, 0), yFormat: (v) => A.fmt(v, 0),
       });
+
+      const compRows = methodKeys.map((m) => {
+        const mLast = allMethods[m][allMethods[m].length - 1];
+        const dTvd = A.toDisp.len(mLast.tvdFt - mcLast.tvdFt);
+        const dDep = A.toDisp.len(mLast.closureFt - mcLast.closureFt);
+        const isCur = m === opts.method;
+        return `<tr style="${isCur ? 'font-weight:600;background:rgba(29,90,109,0.06);' : ''}">
+          <td><span class="legend-swatch" style="display:inline-block;vertical-align:middle;margin-right:6px;background:${methodColors[m]};"></span>${A.escapeHtml(D.SURVEY_METHODS[m])}</td>
+          <td>${A.fmt(A.toDisp.len(mLast.tvdFt), 1)}</td>
+          <td>${A.fmt(A.toDisp.len(mLast.northFt), 1)}</td>
+          <td>${A.fmt(A.toDisp.len(mLast.eastFt), 1)}</td>
+          <td>${A.fmt(A.toDisp.len(mLast.closureFt), 1)}</td>
+          <td>${m === 'minimum_curvature' ? '0.0' : `${dTvd >= 0 ? '+' : ''}${A.fmt(dTvd, 2)}`}</td>
+          <td>${m === 'minimum_curvature' ? '0.0' : `${dDep >= 0 ? '+' : ''}${A.fmt(dDep, 2)}`}</td>
+        </tr>`;
+      }).join('');
+
       resHtml = `
         <div class="kpi-grid">
-          <div class="kpi-card primary"><div class="kpi-label">Final TVD</div><div class="kpi-value">${A.fmt(A.toDisp.len(last.tvdFt), 1)}</div><div class="kpi-unit">${A.unitLabel.len()} (MD: ${A.fmt(A.toDisp.len(last.mdFt), 0)})</div></div>
+          <div class="kpi-card primary"><div class="kpi-label">Final TVD</div><div class="kpi-value">${A.fmt(A.toDisp.len(last.tvdFt), 1)}</div><div class="kpi-unit">${A.unitLabel.len()} · ${A.escapeHtml(D.SURVEY_METHODS[opts.method])}</div></div>
           <div class="kpi-card"><div class="kpi-label">Total Departure</div><div class="kpi-value">${A.fmt(A.toDisp.len(last.closureFt), 1)}</div><div class="kpi-unit">${A.unitLabel.len()} @ ${last.closureAziDeg.toFixed(1)}°</div></div>
-          <div class="kpi-card oil"><div class="kpi-label">Max DLS</div><div class="kpi-value">${maxDls.toFixed(2)}</div><div class="kpi-unit">°/100 ft</div></div>
+          <div class="kpi-card oil"><div class="kpi-label">Max DLS</div><div class="kpi-value">${maxDls.toFixed(2)}</div><div class="kpi-unit">°/100 ft (MD: ${A.fmt(A.toDisp.len(last.mdFt), 0)})</div></div>
           <div class="kpi-card"><div class="kpi-label">N / E Offset</div><div class="kpi-value">${A.fmt(A.toDisp.len(last.northFt), 0)} / ${A.fmt(A.toDisp.len(last.eastFt), 0)}</div><div class="kpi-unit">${A.unitLabel.len()}</div></div>
         </div>
-        <div class="panel"><div class="panel-header"><h2 class="panel-title">Wellbore Trajectory (Vertical Section)</h2><button class="btn btn-sm" id="btn-dir-csv" type="button">Export CSV</button></div><div class="panel-body">
-          <div class="chart-wrap">${chart}</div>
-          <div class="data-table-wrap" style="margin-top:12px;"><table class="data-table"><thead><tr><th>MD</th><th>Inc (°)</th><th>Azi (°)</th><th>TVD</th><th>North</th><th>East</th><th>DLS</th></tr></thead><tbody>${pts.map((p) => `<tr><td>${A.fmt(A.toDisp.len(p.mdFt), 0)}</td><td>${p.incDeg.toFixed(1)}</td><td>${p.aziDeg.toFixed(1)}</td><td>${A.fmt(A.toDisp.len(p.tvdFt), 1)}</td><td>${A.fmt(A.toDisp.len(p.northFt), 1)}</td><td>${A.fmt(A.toDisp.len(p.eastFt), 1)}</td><td>${p.dlsDeg100ft.toFixed(2)}</td></tr>`).join('')}</tbody></table></div>
-        </div></div>
+        <div class="panel">
+          <div class="panel-header"><h2 class="panel-title">Wellbore Trajectory (Vertical Section)</h2><button class="btn btn-sm" id="btn-dir-csv" type="button">Export CSV</button></div>
+          <div class="panel-body">
+            <div class="chart-wrap">${chart}</div>
+            <div class="chart-legend">${plottedKeys.map((m) => `<span class="legend-item"><span class="legend-swatch" style="background:${methodColors[m]};"></span>${A.escapeHtml(D.SURVEY_METHODS[m])}</span>`).join('')}</div>
+          </div>
+        </div>
+        <div class="panel">
+          <div class="panel-header"><h2 class="panel-title">4-Method Comparison at TD (MD ${A.fmt(A.toDisp.len(last.mdFt), 0)} ${A.unitLabel.len()})</h2></div>
+          <div class="panel-body">
+            <div class="data-table-wrap"><table class="data-table"><thead><tr><th>Method</th><th>TVD (${A.unitLabel.len()})</th><th>North</th><th>East</th><th>Closure</th><th>ΔTVD vs MC</th><th>ΔDep vs MC</th></tr></thead><tbody>${compRows}</tbody></table></div>
+          </div>
+        </div>
+        <div class="panel">
+          <div class="panel-header"><h2 class="panel-title">Station Coordinates — ${A.escapeHtml(D.SURVEY_METHODS[opts.method])}</h2></div>
+          <div class="panel-body">
+            <div class="data-table-wrap"><table class="data-table"><thead><tr><th>MD</th><th>Inc (°)</th><th>Azi (°)</th><th>TVD</th><th>North</th><th>East</th><th>Closure</th><th>DLS</th></tr></thead><tbody>${pts.map((p) => `<tr><td>${A.fmt(A.toDisp.len(p.mdFt), 0)}</td><td>${p.incDeg.toFixed(1)}</td><td>${p.aziDeg.toFixed(1)}</td><td>${A.fmt(A.toDisp.len(p.tvdFt), 1)}</td><td>${A.fmt(A.toDisp.len(p.northFt), 1)}</td><td>${A.fmt(A.toDisp.len(p.eastFt), 1)}</td><td>${A.fmt(A.toDisp.len(p.closureFt), 1)}</td><td>${p.dlsDeg100ft.toFixed(2)}</td></tr>`).join('')}</tbody></table></div>
+          </div>
+        </div>
       `;
       ws._dirPts = pts;
+      ws._dirMethod = opts.method;
     } catch (err) { resHtml = `<div class="notice error">${A.escapeHtml(err.message)}</div>`; }
 
     ws.innerHTML = `
       <div class="workbench">
-        <div class="panel"><div class="panel-header"><h2 class="panel-title">Survey Stations</h2><button class="btn btn-sm btn-primary" id="btn-dir-add" type="button">+ Station</button></div><div class="panel-body">
+        <div class="panel"><div class="panel-header"><h2 class="panel-title">Survey Method &amp; Stations</h2><button class="btn btn-sm btn-primary" id="btn-dir-add" type="button">+ Station</button></div><div class="panel-body">
+          <div class="form-grid" style="margin-bottom:12px;">
+            <div class="field full"><label for="dir-method">Calculation Method</label><select id="dir-method">${Object.entries(D.SURVEY_METHODS).map(([k, lbl]) => `<option value="${k}" ${opts.method === k ? 'selected' : ''}>${lbl}</option>`).join('')}</select></div>
+            <div class="field full"><label style="display:flex;align-items:center;justify-content:flex-start;gap:8px;cursor:pointer;text-transform:none;letter-spacing:0;font-size:12.5px;"><input type="checkbox" id="dir-compare" ${opts.compareAll ? 'checked' : ''} style="width:auto;flex:0 0 auto;margin:0;" /> Compare all 4 methods on trajectory plot</label></div>
+            <div class="field full" style="display:flex;flex-direction:row;gap:6px;flex-wrap:wrap;">
+              <button class="btn btn-sm" id="btn-dir-preset-scurve" type="button">Preset: S-Curve</button>
+              <button class="btn btn-sm" id="btn-dir-preset-wrap" type="button">Preset: Azimuth Wrap (350°→20°)</button>
+            </div>
+          </div>
           <div class="data-table-wrap"><table class="data-table"><thead><tr><th>MD (${A.unitLabel.len()})</th><th>Inc (°)</th><th>Azi (°)</th><th></th></tr></thead><tbody>
             ${dpState.dir.map((s, i) => `<tr><td><input type="number" step="any" data-dir="${i}" data-col="md" value="${A.fmtInput(A.toDisp.len(s.mdFt))}" /></td><td><input type="number" step="0.5" data-dir="${i}" data-col="inc" value="${s.incDeg}" /></td><td><input type="number" step="1" data-dir="${i}" data-col="azi" value="${s.aziDeg}" /></td><td>${dpState.dir.length > 2 ? `<button class="row-del" data-dir-del="${i}" type="button">×</button>` : ''}</td></tr>`).join('')}
           </tbody></table></div>
@@ -542,6 +614,17 @@
         <div class="results-stack">${resHtml}</div>
       </div>
     `;
+    document.getElementById('dir-method')?.addEventListener('change', (e) => { opts.method = e.target.value; A.render(); });
+    document.getElementById('dir-compare')?.addEventListener('change', (e) => { opts.compareAll = e.target.checked; A.render(); });
+    document.getElementById('btn-dir-preset-scurve')?.addEventListener('click', () => { dpState.dir = cloneDp(DEFAULT_DP_SNAPSHOT.dir); A.render(); });
+    document.getElementById('btn-dir-preset-wrap')?.addEventListener('click', () => {
+      dpState.dir = [
+        { mdFt: 0, incDeg: 0, aziDeg: 0 },
+        { mdFt: 1500, incDeg: 25, aziDeg: 350 },
+        { mdFt: 3000, incDeg: 55, aziDeg: 20 },
+      ];
+      A.render();
+    });
     ws.querySelectorAll('[data-dir]').forEach((inp) => inp.onchange = () => {
       const i = Number(inp.dataset.dir), col = inp.dataset.col, v = Number(inp.value);
       if (col === 'md') dpState.dir[i].mdFt = A.fromDisp.len(v);
@@ -551,7 +634,16 @@
     });
     ws.querySelectorAll('[data-dir-del]').forEach((b) => b.onclick = () => { dpState.dir.splice(Number(b.dataset.dirDel), 1); A.render(); });
     document.getElementById('btn-dir-add')?.addEventListener('click', () => { const l = dpState.dir[dpState.dir.length - 1]; dpState.dir.push({ mdFt: l.mdFt + 1000, incDeg: Math.min(90, l.incDeg + 10), aziDeg: l.aziDeg }); A.render(); });
-    document.getElementById('btn-dir-csv')?.addEventListener('click', () => { if (ws._dirPts) A.downloadCsv('directional_survey.csv', [['MD', 'Inc', 'Azi', 'TVD', 'North', 'East', 'DLS'], ...ws._dirPts.map((p) => [p.mdFt, p.incDeg, p.aziDeg, p.tvdFt.toFixed(2), p.northFt.toFixed(2), p.eastFt.toFixed(2), p.dlsDeg100ft.toFixed(2)])]); });
+    document.getElementById('btn-dir-csv')?.addEventListener('click', () => {
+      if (ws._dirPts) {
+        const mName = D.SURVEY_METHODS[ws._dirMethod] || ws._dirMethod;
+        A.downloadCsv(`directional_survey_${ws._dirMethod || 'minimum_curvature'}.csv`, [
+          ['Method', mName],
+          ['MD_ft', 'Inc_deg', 'Azi_deg', 'TVD_ft', 'North_ft', 'East_ft', 'Closure_ft', 'DLS_deg_100ft'],
+          ...ws._dirPts.map((p) => [p.mdFt, p.incDeg, p.aziDeg, p.tvdFt.toFixed(2), p.northFt.toFixed(2), p.eastFt.toFixed(2), p.closureFt.toFixed(2), p.dlsDeg100ft.toFixed(2)]),
+        ]);
+      }
+    });
   }
 
   /* ── Production 1: Multi-Correlation IPR & VLP Nodal Analysis ─── */
@@ -856,6 +948,7 @@
       const k = DP_TOOL_KEY[tool];
       if (!k || !DEFAULT_DP_SNAPSHOT[k]) return false;
       dpState[k] = cloneDp(DEFAULT_DP_SNAPSHOT[k]);
+      if (tool === 'directional') dpState.dirOpts = cloneDp(DEFAULT_DP_SNAPSHOT.dirOpts);
       return true;
     },
     getAllState() {

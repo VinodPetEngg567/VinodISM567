@@ -110,8 +110,13 @@
     directional: [
       {
         title: 'API Minimum Curvature Survey Method',
-        math: 'β = arccos[cos(I2 − I1) − sin(I1)·sin(I2)·(1 − cos(A2 − A1))]   |   RF = (2 / β)·tan(β / 2)',
+        math: 'β = arccos[cos(I2 − I1) − sin(I1)·sin(I2)·(1 − cos(ΔA))]   |   RF = (2 / β)·tan(β / 2)',
         ref: 'Dogleg Severity DLS [°/100ft] = (β_deg / ΔMD) × 100. Smooth spherical arc assumption between survey stations.',
+      },
+      {
+        title: 'Average Angle, Radius of Curvature & Tangential',
+        math: 'Avg Angle: Ī = (I1+I2)/2, Ā = A1 + ΔA/2   |   Radius of Curv.: ΔN = ΔMD·(cos I1−cos I2)·(sin A2−sin A1)/(ΔI·ΔA)   |   Tangential: uses (I2, A2)',
+        ref: 'Azimuth difference ΔA uses shortest-arc wrap (−π, π] across 0°/360°. Radius of Curvature matches Minimum Curvature when azimuth is constant; Tangential over-predicts departure on build curves.',
       },
     ],
     ipr: [

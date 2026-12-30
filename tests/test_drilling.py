@@ -1,10 +1,13 @@
 import pytest
 
 from petrocalc.drilling import (
+    SURVEY_METHODS,
     blend_two_muds,
     calculate_cement_job,
     calculate_hydraulics,
     calculate_kill_sheet,
+    compare_survey_methods,
+    compute_survey_method,
     dilute_mud,
     formulate_mud_recipe,
     minimum_curvature_survey,
@@ -96,3 +99,37 @@ def test_minimum_curvature_vertical_and_deviated():
     assert dev[-1].tvd_ft < 2000.0
     assert dev[-1].east_ft > 0.0
     assert dev[-1].dls_deg_100ft == pytest.approx(3.0)
+
+
+def test_directional_survey_all_methods_and_azimuth_wrap():
+    stations = [
+        {"md_ft": 0, "inc_deg": 0, "azi_deg": 0},
+        {"md_ft": 1000, "inc_deg": 30, "azi_deg": 90},
+        {"md_ft": 2000, "inc_deg": 60, "azi_deg": 90},
+    ]
+    comp = compare_survey_methods(stations)
+    assert set(comp.keys()) == set(SURVEY_METHODS.keys())
+
+    mc = comp["minimum_curvature"][-1]
+    aa = comp["average_angle"][-1]
+    rc = comp["radius_of_curvature"][-1]
+    tan = comp["tangential"][-1]
+
+    # On a pure build curve with constant azimuth, Tangential over-predicts horizontal departure & under-predicts TVD
+    assert tan.tvd_ft < mc.tvd_ft
+    assert tan.closure_ft > mc.closure_ft
+    # Radius of curvature closely matches Minimum Curvature when azimuth is constant
+    assert rc.tvd_ft == pytest.approx(mc.tvd_ft, rel=1e-4)
+    assert aa.tvd_ft < mc.tvd_ft * 1.02
+
+    # 355° -> 5° azimuth wrap-around must point North (positive north_ft), not South
+    wrap = compare_survey_methods([
+        {"md_ft": 0, "inc_deg": 30, "azi_deg": 355},
+        {"md_ft": 1000, "inc_deg": 30, "azi_deg": 5},
+    ])
+    for m, pts in wrap.items():
+        assert pts[-1].north_ft > 450.0, f"{m} pointed wrong direction on 355->5 wrap"
+
+    with pytest.raises(ValueError):
+        compute_survey_method(stations, method="invalid_method")
+
