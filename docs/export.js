@@ -317,8 +317,8 @@
         });
         clone.querySelectorAll('text').forEach((t) => {
           const ff = t.getAttribute('font-family') || '';
-          if (ff.includes('IBM Plex Mono')) t.setAttribute('font-family', 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace');
-          else if (ff.includes('IBM Plex Sans')) t.setAttribute('font-family', 'system-ui, -apple-system, Segoe UI, Roboto, sans-serif');
+          if (ff.includes('Cambria')) t.setAttribute('font-family', "'Cambria Math', Cambria, Georgia, serif");
+          else if (ff.includes('IBM Plex') || ff.includes('Arial')) t.setAttribute('font-family', 'Arial, Helvetica, sans-serif');
         });
 
         const svgStr = new XMLSerializer().serializeToString(clone);
@@ -347,7 +347,7 @@
 
             if (title) {
               ctx.fillStyle = '#13202a';
-              ctx.font = '600 14px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
+              ctx.font = 'bold 14px Arial, Helvetica, sans-serif';
               ctx.textBaseline = 'middle';
               ctx.fillText(title, padX, 22, svgW);
               ctx.strokeStyle = '#e6e2d8';
@@ -363,7 +363,7 @@
             // Subtle attribution footer
             const dateStr = new Date().toISOString().slice(0, 10);
             ctx.fillStyle = '#7a8792';
-            ctx.font = '400 10px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+            ctx.font = '10px Arial, Helvetica, sans-serif';
             ctx.textBaseline = 'middle';
             ctx.textAlign = 'left';
             ctx.fillText('Oil & Gas Technical Calculator', padX, headH + svgH + 14);

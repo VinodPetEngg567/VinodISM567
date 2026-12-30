@@ -27,8 +27,9 @@
   --warn: #8f5710;
   --warn-soft: #faf3e4;
 
-  --font-sans: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-  --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-sans: 'Arial', 'Liberation Sans', 'Helvetica Neue', Helvetica, sans-serif;
+  --font-mono: 'Arial', 'Liberation Sans', 'Helvetica Neue', Helvetica, sans-serif;
+  --font-math: 'Cambria Math', 'Cambria', 'STIX Two Math', 'Latin Modern Math', 'Times New Roman', 'Liberation Serif', 'DejaVu Serif', Georgia, serif;
 
   --radius-sm: 4px;
   --radius-md: 6px;
@@ -1485,9 +1486,10 @@ html[data-theme="dark"] .toast {
 }
 
 .eq-math {
-  font-family: var(--font-mono);
-  font-size: 12px;
-  padding: 7px 9px;
+  font-family: var(--font-math);
+  font-size: 13.5px;
+  line-height: 1.55;
+  padding: 8px 11px;
   background: var(--bg-subtle);
   border-radius: 4px;
   color: var(--text-primary);

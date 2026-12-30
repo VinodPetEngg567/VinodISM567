@@ -407,15 +407,15 @@
         <!-- Float collar marker -->
         <line x1="142" y1="${yFc.toFixed(1)}" x2="198" y2="${yFc.toFixed(1)}" stroke="${pal.ink}" stroke-width="2"/>
         <!-- Depth labels -->
-        <text x="170" y="15" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="9.5" fill="${pal.axis}">Surface · Disp ${mwDisp(c.dispMw).toFixed(1)} ${mwUnit()}</text>
+        <text x="170" y="15" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="9.5" fill="${pal.axis}">Surface · Disp ${mwDisp(c.dispMw).toFixed(1)} ${mwUnit()}</text>
         <line x1="78" y1="${yToc.toFixed(1)}" x2="116" y2="${yToc.toFixed(1)}" stroke="#0b5d6b" stroke-width="1" stroke-dasharray="2 2"/>
-        <text x="74" y="${(yToc + 3).toFixed(1)}" text-anchor="end" font-family="IBM Plex Mono, monospace" font-size="9" fill="${pal.tealText}">TOC ${A.fmt(A.toDisp.len(c.tocMdFt), 0)}</text>
+        <text x="74" y="${(yToc + 3).toFixed(1)}" text-anchor="end" font-family="Arial, Helvetica, sans-serif" font-size="9" fill="${pal.tealText}">TOC ${A.fmt(A.toDisp.len(c.tocMdFt), 0)}</text>
         <line x1="228" y1="${yShoe.toFixed(1)}" x2="258" y2="${yShoe.toFixed(1)}" stroke="${pal.axis}" stroke-width="1"/>
-        <text x="262" y="${(yShoe + 3).toFixed(1)}" text-anchor="start" font-family="IBM Plex Mono, monospace" font-size="9" fill="${pal.axis}">Shoe</text>
+        <text x="262" y="${(yShoe + 3).toFixed(1)}" text-anchor="start" font-family="Arial, Helvetica, sans-serif" font-size="9" fill="${pal.axis}">Shoe</text>
         <line x1="78" y1="${yTail.toFixed(1)}" x2="116" y2="${yTail.toFixed(1)}" stroke="#b2630e" stroke-width="1" stroke-dasharray="2 2"/>
-        <text x="74" y="${(yTail + 3).toFixed(1)}" text-anchor="end" font-family="IBM Plex Mono, monospace" font-size="9" fill="#b2630e">Tail ${A.fmt(A.toDisp.len(r.tailTopMdFt), 0)}</text>
-        <text x="170" y="${H - 8}" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="9.5" font-weight="600" fill="${pal.ink}">TD ${A.fmt(A.toDisp.len(c.mdFt), 0)} ${A.unitLabel.len()}</text>
-        <text x="170" y="${((topY + yFc) / 2).toFixed(1)}" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="8.5" fill="${pal.axis}">Mud</text>
+        <text x="74" y="${(yTail + 3).toFixed(1)}" text-anchor="end" font-family="Arial, Helvetica, sans-serif" font-size="9" fill="#b2630e">Tail ${A.fmt(A.toDisp.len(r.tailTopMdFt), 0)}</text>
+        <text x="170" y="${H - 8}" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="9.5" font-weight="600" fill="${pal.ink}">TD ${A.fmt(A.toDisp.len(c.mdFt), 0)} ${A.unitLabel.len()}</text>
+        <text x="170" y="${((topY + yFc) / 2).toFixed(1)}" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="8.5" fill="${pal.axis}">Mud</text>
       </svg>
     `;
   }

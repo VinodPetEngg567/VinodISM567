@@ -512,7 +512,7 @@
 
     const gridLines = ticks.map((t) => `
       <line x1="${sx(t).toFixed(1)}" y1="${padT}" x2="${sx(t).toFixed(1)}" y2="${H - padB}" stroke="${pal.gridY}" stroke-width="1"/>
-      <text x="${sx(t).toFixed(1)}" y="${H - padB + 16}" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="10.5" fill="${pal.tick}">${fmt(t, t < 10 ? 2 : 1)}</text>
+      <text x="${sx(t).toFixed(1)}" y="${H - padB + 16}" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="10.5" fill="${pal.tick}">${fmt(t, t < 10 ? 2 : 1)}</text>
     `).join('');
 
     const bars = items.map((d, i) => {
@@ -522,11 +522,11 @@
       return `
         <g class="tornado-row" data-t-param="${escapeHtml(d.parameter)}" data-t-low="${fmt(d.low, 2)}" data-t-base="${fmt(baseVal, 2)}" data-t-high="${fmt(d.high, 2)}" data-t-swing="${fmt(swing, 2)}" data-t-unit="${escapeHtml(unitStr)}">
           <rect class="tornado-hit" x="4" y="${(cy - rowH / 2).toFixed(1)}" width="${W - 8}" height="${rowH.toFixed(1)}" fill="transparent" rx="3"/>
-          <text x="${padL - 10}" y="${cy + 4}" text-anchor="end" font-family="IBM Plex Sans, sans-serif" font-size="12" fill="${pal.axis}">${escapeHtml(d.parameter)}</text>
+          <text x="${padL - 10}" y="${cy + 4}" text-anchor="end" font-family="Arial, Helvetica, sans-serif" font-size="12" fill="${pal.axis}">${escapeHtml(d.parameter)}</text>
           <rect x="${Math.min(lx, bx).toFixed(1)}" y="${y.toFixed(1)}" width="${Math.abs(bx - lx).toFixed(1)}" height="${barH.toFixed(1)}" rx="2" fill="#c97d2f" opacity="0.88"/>
           <rect x="${Math.min(bx, hx).toFixed(1)}" y="${y.toFixed(1)}" width="${Math.abs(hx - bx).toFixed(1)}" height="${barH.toFixed(1)}" rx="2" fill="#0b5d6b" opacity="0.92"/>
-          <text x="${(lx - 4).toFixed(1)}" y="${cy + 3.5}" text-anchor="end" font-family="IBM Plex Mono, monospace" font-size="9.5" fill="${pal.amberText}">${fmt(d.low, 2)}</text>
-          <text x="${(hx + 4).toFixed(1)}" y="${cy + 3.5}" text-anchor="start" font-family="IBM Plex Mono, monospace" font-size="9.5" fill="${pal.tealText}">${fmt(d.high, 2)}</text>
+          <text x="${(lx - 4).toFixed(1)}" y="${cy + 3.5}" text-anchor="end" font-family="Arial, Helvetica, sans-serif" font-size="9.5" fill="${pal.amberText}">${fmt(d.low, 2)}</text>
+          <text x="${(hx + 4).toFixed(1)}" y="${cy + 3.5}" text-anchor="start" font-family="Arial, Helvetica, sans-serif" font-size="9.5" fill="${pal.tealText}">${fmt(d.high, 2)}</text>
         </g>
       `;
     }).join('');
@@ -543,9 +543,9 @@
       <svg class="tornado-svg" data-export-id="${exportId}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Tornado sensitivity chart">
         ${gridLines}
         <line x1="${sx(baseVal).toFixed(1)}" y1="${padT - 4}" x2="${sx(baseVal).toFixed(1)}" y2="${H - padB}" stroke="${pal.ink}" stroke-width="1.5" stroke-dasharray="3 3"/>
-        <text x="${sx(baseVal).toFixed(1)}" y="${padT - 9}" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="10" font-weight="600" fill="${pal.ink}">Base ${fmt(baseVal, 2)}</text>
+        <text x="${sx(baseVal).toFixed(1)}" y="${padT - 9}" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="10" font-weight="600" fill="${pal.ink}">Base ${fmt(baseVal, 2)}</text>
         ${bars}
-        <text x="${padL + plotW / 2}" y="${H - 6}" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="10.5" fill="${pal.tick}">Recoverable Oil (${unitStr})</text>
+        <text x="${padL + plotW / 2}" y="${H - 6}" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="10.5" fill="${pal.tick}">Recoverable Oil (${unitStr})</text>
       </svg>
     `;
   }
@@ -567,10 +567,10 @@
     const grid = [
       ...yTicks.map((t) => `
         <line x1="${padL}" y1="${sy(t).toFixed(1)}" x2="${W - padR}" y2="${sy(t).toFixed(1)}" stroke="${pal.gridY}" stroke-width="1"/>
-        <text x="${padL - 8}" y="${(sy(t) + 3.5).toFixed(1)}" text-anchor="end" font-family="IBM Plex Mono, monospace" font-size="10" fill="${pal.tick}">${fmt(t, t < 10 ? 1 : 0)}%</text>
+        <text x="${padL - 8}" y="${(sy(t) + 3.5).toFixed(1)}" text-anchor="end" font-family="Arial, Helvetica, sans-serif" font-size="10" fill="${pal.tick}">${fmt(t, t < 10 ? 1 : 0)}%</text>
       `),
       ...xTicks.map((t) => `
-        <text x="${sx(t).toFixed(1)}" y="${H - padB + 15}" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="10" fill="${pal.tick}">${fmt(t, t < 10 ? 2 : 1)}</text>
+        <text x="${sx(t).toFixed(1)}" y="${H - padB + 15}" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="10" fill="${pal.tick}">${fmt(t, t < 10 ? 2 : 1)}</text>
       `),
     ].join('');
 
@@ -612,7 +612,7 @@
       return `
         <line x1="${mx.toFixed(1)}" y1="${padT}" x2="${mx.toFixed(1)}" y2="${H - padB}" stroke="${m.color}" stroke-width="1.5" stroke-dasharray="${m.dash}"/>
         <line x1="${mx.toFixed(1)}" y1="${ly + 3}" x2="${mx.toFixed(1)}" y2="${padT}" stroke="${m.color}" stroke-width="0.9" opacity="0.5"/>
-        <text x="${lx.toFixed(1)}" y="${ly}" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="9.5" font-weight="600" fill="${m.color}">${escapeHtml(label)}</text>
+        <text x="${lx.toFixed(1)}" y="${ly}" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="9.5" font-weight="600" fill="${m.color}">${escapeHtml(label)}</text>
       `;
     }).join('');
 
@@ -650,8 +650,8 @@
         ${grid}
         ${bars}
         ${markersSvg}
-        <text x="${padL + plotW / 2}" y="${H - 7}" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="10.5" fill="${pal.axis}">${escapeHtml(xLabel)}</text>
-        <text transform="translate(14,${padT + plotH / 2}) rotate(-90)" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="10.5" fill="${pal.axis}">Frequency (%)</text>
+        <text x="${padL + plotW / 2}" y="${H - 7}" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="10.5" fill="${pal.axis}">${escapeHtml(xLabel)}</text>
+        <text transform="translate(14,${padT + plotH / 2}) rotate(-90)" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="10.5" fill="${pal.axis}">Frequency (%)</text>
       </svg>
     `;
   }
@@ -669,7 +669,7 @@
 
     const grid = ticks.map((t) => `
       <line x1="${sx(t).toFixed(1)}" y1="${padT}" x2="${sx(t).toFixed(1)}" y2="${H - padB}" stroke="${t === 0 ? pal.ink : pal.gridY}" stroke-width="${t === 0 ? '1.4' : '1'}" ${t === 0 ? '' : 'stroke-dasharray="3 3"'}/>
-      <text x="${sx(t).toFixed(1)}" y="${H - padB + 15}" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="10" fill="${pal.tick}">${t > 0 ? `+${t.toFixed(1)}` : t.toFixed(1)}</text>
+      <text x="${sx(t).toFixed(1)}" y="${H - padB + 15}" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="10" fill="${pal.tick}">${t > 0 ? `+${t.toFixed(1)}` : t.toFixed(1)}</text>
     `).join('');
 
     const bars = items.map((d, i) => {
@@ -688,9 +688,9 @@
       return `
         <g class="spearman-row" data-s-param="${escapeHtml(d.parameter)}" data-s-rho="${(isPos ? '+' : '') + d.rho.toFixed(3)}" data-s-var="${d.variancePct.toFixed(1)}" data-s-dir="${isPos ? 'Positive (Direct)' : 'Negative (Inverse)'}">
           <rect class="tornado-hit" x="4" y="${(cy - rowH / 2).toFixed(1)}" width="${W - 8}" height="${rowH.toFixed(1)}" fill="transparent" rx="3"/>
-          <text x="${padL - 10}" y="${cy + 4}" text-anchor="end" font-family="IBM Plex Sans, sans-serif" font-size="11.5" fill="${pal.axis}">${escapeHtml(d.parameter)}</text>
+          <text x="${padL - 10}" y="${cy + 4}" text-anchor="end" font-family="Arial, Helvetica, sans-serif" font-size="11.5" fill="${pal.axis}">${escapeHtml(d.parameter)}</text>
           <rect x="${bx.toFixed(1)}" y="${y.toFixed(1)}" width="${bw.toFixed(1)}" height="${barH.toFixed(1)}" rx="2" fill="${fill}" opacity="0.90"/>
-          <text x="${finalLx.toFixed(1)}" y="${cy + 3.5}" text-anchor="${anchor}" font-family="IBM Plex Mono, monospace" font-size="9.5" font-weight="600" fill="${textFill}">${lbl}</text>
+          <text x="${finalLx.toFixed(1)}" y="${cy + 3.5}" text-anchor="${anchor}" font-family="Arial, Helvetica, sans-serif" font-size="9.5" font-weight="600" fill="${textFill}">${lbl}</text>
         </g>
       `;
     }).join('');
@@ -708,7 +708,7 @@
         <rect x="${padL}" y="${padT}" width="${plotW}" height="${plotH}" fill="${pal.canvas}" stroke="${pal.frame}" stroke-width="1"/>
         ${grid}
         ${bars}
-        <text x="${padL + plotW / 2}" y="${H - 7}" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="10.5" fill="${pal.axis}">Spearman Rank Correlation (ρs) · % of Total Variance</text>
+        <text x="${padL + plotW / 2}" y="${H - 7}" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="10.5" fill="${pal.axis}">Spearman Rank Correlation (ρs) · % of Total Variance</text>
       </svg>
     `;
   }
@@ -767,7 +767,7 @@
       if (bx2 > bx1) {
         bandSvg = `
           <rect x="${bx1.toFixed(1)}" y="${padT}" width="${(bx2 - bx1).toFixed(1)}" height="${plotH}" fill="${vBand.color}" opacity="0.16"/>
-          <text x="${(bx1 + (bx2 - bx1) / 2).toFixed(1)}" y="${padT + 14}" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="9.5" font-weight="600" fill="${vBand.color}">${escapeHtml(vBand.label)}</text>
+          <text x="${(bx1 + (bx2 - bx1) / 2).toFixed(1)}" y="${padT + 14}" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="9.5" font-weight="600" fill="${vBand.color}">${escapeHtml(vBand.label)}</text>
         `;
       }
     }
@@ -775,17 +775,17 @@
     const grid = [
       ...yTicks.map((t) => `
         <line x1="${padL}" y1="${mapY(t).toFixed(1)}" x2="${width - padR}" y2="${mapY(t).toFixed(1)}" stroke="${pal.gridY}" stroke-width="1"/>
-        <text x="${padL - 8}" y="${(mapY(t) + 3.5).toFixed(1)}" text-anchor="end" font-family="IBM Plex Mono, monospace" font-size="10.5" fill="${pal.tick}">${yFormat(t)}</text>
+        <text x="${padL - 8}" y="${(mapY(t) + 3.5).toFixed(1)}" text-anchor="end" font-family="Arial, Helvetica, sans-serif" font-size="10.5" fill="${pal.tick}">${yFormat(t)}</text>
       `),
       ...xTicks.map((t) => `
         <line x1="${mapX(t).toFixed(1)}" y1="${padT}" x2="${mapX(t).toFixed(1)}" y2="${height - padB}" stroke="${pal.gridX}" stroke-width="1"/>
-        <text x="${mapX(t).toFixed(1)}" y="${height - padB + 16}" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="10.5" fill="${pal.tick}">${xFormat(t)}</text>
+        <text x="${mapX(t).toFixed(1)}" y="${height - padB + 16}" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="10.5" fill="${pal.tick}">${xFormat(t)}</text>
       `),
     ].join('');
 
     const hLineSvg = hLines.map((hl) => `
       <line x1="${padL}" y1="${mapY(hl.y).toFixed(1)}" x2="${width - padR}" y2="${mapY(hl.y).toFixed(1)}" stroke="${hl.color}" stroke-width="1.4" stroke-dasharray="4 3"/>
-      <text x="${width - padR - 4}" y="${(mapY(hl.y) - 4).toFixed(1)}" text-anchor="end" font-family="IBM Plex Mono, monospace" font-size="9.5" font-weight="600" fill="${hl.color}">${escapeHtml(hl.label)}</text>
+      <text x="${width - padR - 4}" y="${(mapY(hl.y) - 4).toFixed(1)}" text-anchor="end" font-family="Arial, Helvetica, sans-serif" font-size="9.5" font-weight="600" fill="${hl.color}">${escapeHtml(hl.label)}</text>
     `).join('');
 
     let vLineSvg = '';
@@ -796,17 +796,17 @@
       const anchor = flipLeft ? 'end' : 'start';
       vLineSvg = `
         <line x1="${vx.toFixed(1)}" y1="${padT}" x2="${vx.toFixed(1)}" y2="${height - padB}" stroke="${vLine.color}" stroke-width="1.3" stroke-dasharray="4 3"/>
-        <text x="${lx.toFixed(1)}" y="${padT + 14}" text-anchor="${anchor}" font-family="IBM Plex Mono, monospace" font-size="9.5" font-weight="600" fill="${vLine.color}">${escapeHtml(vLine.label)}</text>
+        <text x="${lx.toFixed(1)}" y="${padT + 14}" text-anchor="${anchor}" font-family="Arial, Helvetica, sans-serif" font-size="9.5" font-weight="600" fill="${vLine.color}">${escapeHtml(vLine.label)}</text>
       `;
     }
 
     let secondaryAxis = '';
     if (secondary) {
       const y2Ticks = svgTicks(secondary.yMin, secondary.yMax, 5).filter((t) => t >= secondary.yMin && t <= secondary.yMax);
-      secondaryAxis = y2Ticks.map((t) => `<text x="${width - padR + 8}" y="${(mapY2(t) + 3.5).toFixed(1)}" text-anchor="start" font-family="IBM Plex Mono, monospace" font-size="10" fill="${secondary.color}">${secondary.format(t)}</text>`).join('');
+      secondaryAxis = y2Ticks.map((t) => `<text x="${width - padR + 8}" y="${(mapY2(t) + 3.5).toFixed(1)}" text-anchor="start" font-family="Arial, Helvetica, sans-serif" font-size="10" fill="${secondary.color}">${secondary.format(t)}</text>`).join('');
       const path2 = secondary.points.map((p, i) => `${i === 0 ? 'M' : 'L'}${mapX(p.x).toFixed(1)},${mapY2(p.y).toFixed(1)}`).join(' ');
       secondaryAxis += `<path d="${path2}" fill="none" stroke="${secondary.color}" stroke-width="2" stroke-dasharray="5 3"/>`;
-      secondaryAxis += `<text transform="translate(${width - 12},${padT + plotH / 2}) rotate(90)" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="10.5" fill="${secondary.color}">${escapeHtml(secondary.label)}</text>`;
+      secondaryAxis += `<text transform="translate(${width - 12},${padT + plotH / 2}) rotate(90)" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="10.5" fill="${secondary.color}">${escapeHtml(secondary.label)}</text>`;
     }
 
     const paths = series.map((s) => {
@@ -824,7 +824,7 @@
       markSvg = `
         <circle cx="${mx.toFixed(1)}" cy="${my.toFixed(1)}" r="5" fill="${marker.color}" stroke="#fff" stroke-width="2"/>
         <rect x="${bx.toFixed(1)}" y="${by.toFixed(1)}" width="120" height="20" rx="4" fill="#13202a" opacity="0.92"/>
-        <text x="${(bx + 60).toFixed(1)}" y="${(by + 13.5).toFixed(1)}" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="9.5" fill="#fff">${escapeHtml(marker.label)}</text>
+        <text x="${(bx + 60).toFixed(1)}" y="${(by + 13.5).toFixed(1)}" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="9.5" fill="#fff">${escapeHtml(marker.label)}</text>
       `;
     }
 
@@ -843,8 +843,8 @@
         ${dots}
         ${markSvg}
         <g class="chart-hover" pointer-events="none"></g>
-        <text x="${padL + plotW / 2}" y="${height - 8}" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="10.5" fill="${pal.axis}">${escapeHtml(xLabel)}</text>
-        <text transform="translate(16,${padT + plotH / 2}) rotate(-90)" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="10.5" fill="${pal.axis}">${escapeHtml(yLabel)}</text>
+        <text x="${padL + plotW / 2}" y="${height - 8}" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="10.5" fill="${pal.axis}">${escapeHtml(xLabel)}</text>
+        <text transform="translate(16,${padT + plotH / 2}) rotate(-90)" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="10.5" fill="${pal.axis}">${escapeHtml(yLabel)}</text>
       </svg>
     `;
   }
