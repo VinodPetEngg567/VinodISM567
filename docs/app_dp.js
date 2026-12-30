@@ -35,7 +35,7 @@
       { mdFt: 6500, incDeg: 45, aziDeg: 72 },
       { mdFt: 8000, incDeg: 60, aziDeg: 75 },
     ],
-    dirOpts: { method: 'minimum_curvature', compareAll: true },
+    dirOpts: { method: 'minimum_curvature', compareAll: true, uploadStatus: '', sheetNames: [], sheetIndex: 0 },
     ipr: {
       fluid: 'oil', iprModel: 'composite', vlpModel: 'beggs_brill', compareVlps: true,
       pRes: 3400, pwfTarget: 1700, testRate: 720, testPwf: 2400, pb: 2600, fe: 0.9, nExp: 0.85,
@@ -505,8 +505,87 @@
   }
 
   /* ── Drilling 5: Directional Survey ────────────────────────────── */
+  let dirImportCache = null;
+
+  function parseDirectionalRows(rawRows, A) {
+    if (!rawRows || rawRows.length < 3) {
+      throw new Error('File needs a header row plus at least 2 survey stations.');
+    }
+    const cleanCell = (v) => String(v ?? '').trim();
+    const numVal = (v) => {
+      const s = cleanCell(v).replace(/,/g, '');
+      if (!s) return NaN;
+      const n = Number(s);
+      return Number.isFinite(n) ? n : NaN;
+    };
+
+    const matchCols = (hdrs) => {
+      const find = (pats) => {
+        for (const p of pats) {
+          const idx = hdrs.findIndex((h) => p.test(h));
+          if (idx >= 0) return idx;
+        }
+        return -1;
+      };
+      const iMd = find([/\bmd\b/, /measured[\s_-]*depth/, /\bmeas[\s_-]*depth\b/, /^depth/]);
+      const iInc = find([/\binc\b/, /inclin/, /\bdev\b/, /\bangle\b/]);
+      const iAzi = find([/\bazi\b/, /\bazm\b/, /azimuth/, /\bbearing\b/, /\bdir(ection)?\b/]);
+      return { iMd, iInc, iAzi };
+    };
+
+    let headerRowIdx = -1;
+    let cols = { iMd: -1, iInc: -1, iAzi: -1 };
+    for (let r = 0; r < Math.min(15, rawRows.length); r++) {
+      const hdrs = (rawRows[r] || []).map((c) => cleanCell(c).toLowerCase());
+      const c = matchCols(hdrs);
+      if (c.iMd >= 0 && c.iInc >= 0 && c.iAzi >= 0 && new Set([c.iMd, c.iInc, c.iAzi]).size === 3) {
+        headerRowIdx = r;
+        cols = c;
+        break;
+      }
+    }
+    if (headerRowIdx < 0) {
+      throw new Error('Could not find MD, Inc, and Azi columns in header row.');
+    }
+
+    const mdHeader = cleanCell(rawRows[headerRowIdx][cols.iMd]).toLowerCase();
+    const subUnit = rawRows[headerRowIdx + 1] ? cleanCell(rawRows[headerRowIdx + 1][cols.iMd]).toLowerCase() : '';
+    let unitMode = 'ui';
+    if (/\b(m|meter|meters|metre|metres)\b|[([_]m[\])]?$/.test(mdHeader) || /^[([]?\s*(m|meter|meters|metre|metres)\s*[)\]]?$/.test(subUnit)) {
+      unitMode = 'm';
+    } else if (/\b(ft|feet|foot)\b|[([_]ft[\])]?$/.test(mdHeader) || /^[([]?\s*(ft|feet)\s*[)\]]?$/.test(subUnit)) {
+      unitMode = 'ft';
+    }
+
+    const stations = [];
+    for (let r = headerRowIdx + 1; r < rawRows.length; r++) {
+      const row = rawRows[r];
+      if (!row || !row.length) continue;
+      const mdRaw = numVal(row[cols.iMd]);
+      const incRaw = numVal(row[cols.iInc]);
+      const aziRaw = numVal(row[cols.iAzi]);
+      if (!Number.isFinite(mdRaw) || !Number.isFinite(incRaw) || !Number.isFinite(aziRaw)) continue;
+      if (mdRaw < 0 || incRaw < 0 || incRaw > 180) continue;
+      const mdFt = unitMode === 'm' ? mdRaw / 0.3048 : (unitMode === 'ft' ? mdRaw : A.fromDisp.len(mdRaw));
+      stations.push({ mdFt, incDeg: incRaw, aziDeg: aziRaw });
+    }
+    if (stations.length < 2) {
+      throw new Error('No valid numeric survey rows found (need at least 2 stations with MD, Inc, Azi).');
+    }
+    stations.sort((a, b) => a.mdFt - b.mdFt);
+    for (let i = 1; i < stations.length; i++) {
+      if (stations[i].mdFt <= stations[i - 1].mdFt) {
+        throw new Error(`Duplicate or non-increasing MD at station ${i + 1} (${stations[i].mdFt.toFixed(2)} ft).`);
+      }
+    }
+    return {
+      stations,
+      unitUsed: unitMode === 'ui' ? A.unitLabel.len() : unitMode,
+    };
+  }
+
   function renderDirectional(ws, A) {
-    const opts = dpState.dirOpts || (dpState.dirOpts = { method: 'minimum_curvature', compareAll: true });
+    const opts = dpState.dirOpts || (dpState.dirOpts = { method: 'minimum_curvature', compareAll: true, uploadStatus: '', sheetNames: [], sheetIndex: 0 });
     const methodColors = {
       minimum_curvature: '#1d5a6d',
       radius_of_curvature: '#25694b',
@@ -596,6 +675,10 @@
       ws._dirMethod = opts.method;
     } catch (err) { resHtml = `<div class="notice error">${A.escapeHtml(err.message)}</div>`; }
 
+    const sheetOptionsHtml = (opts.sheetNames && opts.sheetNames.length > 1)
+      ? `<div class="field full"><label for="dir-sheet">Worksheet Tab</label><select id="dir-sheet">${opts.sheetNames.map((nm, idx) => `<option value="${idx}" ${idx === (opts.sheetIndex || 0) ? 'selected' : ''}>${A.escapeHtml(nm)}</option>`).join('')}</select></div>`
+      : '';
+
     ws.innerHTML = `
       <div class="workbench">
         <div class="panel"><div class="panel-header"><h2 class="panel-title">Survey Method &amp; Stations</h2><button class="btn btn-sm btn-primary" id="btn-dir-add" type="button">+ Station</button></div><div class="panel-body">
@@ -605,8 +688,16 @@
             <div class="field full" style="display:flex;flex-direction:row;gap:6px;flex-wrap:wrap;">
               <button class="btn btn-sm" id="btn-dir-preset-scurve" type="button">Preset: S-Curve</button>
               <button class="btn btn-sm" id="btn-dir-preset-wrap" type="button">Preset: Azimuth Wrap (350°→20°)</button>
+              <button class="btn btn-sm" id="btn-dir-tpl-xlsx" type="button">Template (.xlsx)</button>
             </div>
           </div>
+          <div id="dir-drop" class="dropzone" tabindex="0">
+            <div class="dropzone-title">Drop Excel (.xlsx / .xls) or CSV survey</div>
+            <div class="dropzone-sub">Columns: MD (${A.unitLabel.len()}), Inc (°), Azi (°)</div>
+            <input id="dir-file" type="file" accept=".xlsx,.xlsm,.xls,.csv,.txt" style="display:none;" />
+          </div>
+          ${sheetOptionsHtml}
+          ${opts.uploadStatus ? `<div class="notice ${opts.uploadStatus.startsWith('Error') ? 'error' : 'info'}" style="margin-bottom:10px;font-size:11.5px;">${A.escapeHtml(opts.uploadStatus)}</div>` : ''}
           <div class="data-table-wrap"><table class="data-table"><thead><tr><th>MD (${A.unitLabel.len()})</th><th>Inc (°)</th><th>Azi (°)</th><th></th></tr></thead><tbody>
             ${dpState.dir.map((s, i) => `<tr><td><input type="number" step="any" data-dir="${i}" data-col="md" value="${A.fmtInput(A.toDisp.len(s.mdFt))}" /></td><td><input type="number" step="0.5" data-dir="${i}" data-col="inc" value="${s.incDeg}" /></td><td><input type="number" step="1" data-dir="${i}" data-col="azi" value="${s.aziDeg}" /></td><td>${dpState.dir.length > 2 ? `<button class="row-del" data-dir-del="${i}" type="button">×</button>` : ''}</td></tr>`).join('')}
           </tbody></table></div>
@@ -614,16 +705,78 @@
         <div class="results-stack">${resHtml}</div>
       </div>
     `;
+
+    async function loadBuffer(buf, filename, sheetIdx = 0) {
+      const EX = window.PetroExport;
+      if (!EX || !EX.readSpreadsheetBuffer) throw new Error('Spreadsheet reader unavailable.');
+      const res = await EX.readSpreadsheetBuffer(buf, filename, sheetIdx);
+      const parsed = parseDirectionalRows(res.rows, A);
+      dpState.dir = parsed.stations;
+      opts.sheetNames = res.sheetNames || [];
+      opts.sheetIndex = res.sheetIndex || 0;
+      const sheetTag = opts.sheetNames.length > 1 ? ` · ${res.sheetName}` : '';
+      opts.uploadStatus = `Loaded ${parsed.stations.length} stations from ${filename} (${parsed.unitUsed}${sheetTag})`;
+      A.showToast(opts.uploadStatus);
+      A.render();
+    }
+
+    async function handleDirFile(file) {
+      try {
+        const buf = await file.arrayBuffer();
+        dirImportCache = { buf, filename: file.name };
+        await loadBuffer(buf, file.name, 0);
+      } catch (err) {
+        opts.uploadStatus = `Error: ${err.message}`;
+        A.showToast(err.message);
+        A.render();
+      }
+    }
+
+    const drop = document.getElementById('dir-drop');
+    const fileInp = document.getElementById('dir-file');
+    drop?.addEventListener('click', () => fileInp?.click());
+    drop?.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileInp?.click(); } });
+    drop?.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('dragover'); });
+    drop?.addEventListener('dragleave', () => drop.classList.remove('dragover'));
+    drop?.addEventListener('drop', (e) => { e.preventDefault(); drop.classList.remove('dragover'); if (e.dataTransfer.files[0]) handleDirFile(e.dataTransfer.files[0]); });
+    fileInp?.addEventListener('change', () => { if (fileInp.files[0]) handleDirFile(fileInp.files[0]); });
+
+    document.getElementById('dir-sheet')?.addEventListener('change', async (e) => {
+      if (!dirImportCache) return;
+      try {
+        await loadBuffer(dirImportCache.buf, dirImportCache.filename, Number(e.target.value) || 0);
+      } catch (err) {
+        opts.uploadStatus = `Error: ${err.message}`;
+        A.showToast(err.message);
+        A.render();
+      }
+    });
+
     document.getElementById('dir-method')?.addEventListener('change', (e) => { opts.method = e.target.value; A.render(); });
     document.getElementById('dir-compare')?.addEventListener('change', (e) => { opts.compareAll = e.target.checked; A.render(); });
-    document.getElementById('btn-dir-preset-scurve')?.addEventListener('click', () => { dpState.dir = cloneDp(DEFAULT_DP_SNAPSHOT.dir); A.render(); });
+    document.getElementById('btn-dir-preset-scurve')?.addEventListener('click', () => {
+      dpState.dir = cloneDp(DEFAULT_DP_SNAPSHOT.dir);
+      opts.uploadStatus = ''; opts.sheetNames = []; opts.sheetIndex = 0; dirImportCache = null;
+      A.render();
+    });
     document.getElementById('btn-dir-preset-wrap')?.addEventListener('click', () => {
       dpState.dir = [
         { mdFt: 0, incDeg: 0, aziDeg: 0 },
         { mdFt: 1500, incDeg: 25, aziDeg: 350 },
         { mdFt: 3000, incDeg: 55, aziDeg: 20 },
       ];
+      opts.uploadStatus = ''; opts.sheetNames = []; opts.sheetIndex = 0; dirImportCache = null;
       A.render();
+    });
+    document.getElementById('btn-dir-tpl-xlsx')?.addEventListener('click', () => {
+      const EX = window.PetroExport;
+      if (!EX || !EX.exportSheetsToXlsx) return;
+      const rows = [
+        [`MD (${A.unitLabel.len()})`, 'Inc (deg)', 'Azi (deg)'],
+        ...dpState.dir.map((s) => [Number(A.toDisp.len(s.mdFt).toFixed(2)), s.incDeg, s.aziDeg]),
+      ];
+      EX.exportSheetsToXlsx('directional_survey_template.xlsx', [{ name: 'Survey Stations', rows }]);
+      A.showToast('Downloaded directional_survey_template.xlsx');
     });
     ws.querySelectorAll('[data-dir]').forEach((inp) => inp.onchange = () => {
       const i = Number(inp.dataset.dir), col = inp.dataset.col, v = Number(inp.value);
@@ -948,7 +1101,10 @@
       const k = DP_TOOL_KEY[tool];
       if (!k || !DEFAULT_DP_SNAPSHOT[k]) return false;
       dpState[k] = cloneDp(DEFAULT_DP_SNAPSHOT[k]);
-      if (tool === 'directional') dpState.dirOpts = cloneDp(DEFAULT_DP_SNAPSHOT.dirOpts);
+      if (tool === 'directional') {
+        dpState.dirOpts = cloneDp(DEFAULT_DP_SNAPSHOT.dirOpts);
+        dirImportCache = null;
+      }
       return true;
     },
     getAllState() {

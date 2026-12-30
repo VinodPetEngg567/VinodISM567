@@ -392,11 +392,277 @@
     });
   }
 
+  /* ── Pure-JS CSV & OOXML (.xlsx) Reader (Zero-CDN Fallback) ───── */
+  function parseDelimitedText(text) {
+    const raw = String(text || '').replace(/^\uFEFF/, '');
+    const lines = raw.split(/\r?\n/).filter((l) => l.trim().length > 0);
+    if (!lines.length) return [];
+    const sample = lines[0];
+    const counts = {
+      ',': (sample.match(/,/g) || []).length,
+      '\t': (sample.match(/\t/g) || []).length,
+      ';': (sample.match(/;/g) || []).length,
+    };
+    let delim = ',';
+    if (counts['\t'] > counts[delim]) delim = '\t';
+    if (counts[';'] > counts[delim]) delim = ';';
+
+    return lines.map((line) => {
+      const cells = [];
+      let cur = '';
+      let inQuotes = false;
+      for (let i = 0; i < line.length; i++) {
+        const ch = line[i];
+        if (ch === '"') {
+          if (inQuotes && line[i + 1] === '"') { cur += '"'; i++; }
+          else inQuotes = !inQuotes;
+        } else if (ch === delim && !inQuotes) {
+          cells.push(cur.trim());
+          cur = '';
+        } else {
+          cur += ch;
+        }
+      }
+      cells.push(cur.trim());
+      return cells;
+    });
+  }
+
+  function unescapeXml(str) {
+    return String(str || '')
+      .replace(/&#x([0-9a-fA-F]+);/g, (_, hex) => String.fromCodePoint(parseInt(hex, 16)))
+      .replace(/&#(\d+);/g, (_, dec) => String.fromCodePoint(parseInt(dec, 10)))
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&quot;/g, '"')
+      .replace(/&apos;/g, "'")
+      .replace(/&amp;/g, '&');
+  }
+
+  function colIndexFromRef(ref) {
+    const m = /^([A-Z]+)/i.exec(String(ref || ''));
+    if (!m) return -1;
+    const letters = m[1].toUpperCase();
+    let idx = 0;
+    for (let i = 0; i < letters.length; i++) {
+      idx = idx * 26 + (letters.charCodeAt(i) - 64);
+    }
+    return idx - 1;
+  }
+
+  async function inflateZipPayload(payload, method) {
+    if (method === 0) return payload;
+    if (method !== 8) throw new Error(`Unsupported ZIP compression method (${method}).`);
+    if (typeof DecompressionStream !== 'undefined' && typeof Response !== 'undefined') {
+      const ds = new DecompressionStream('deflate-raw');
+      const stream = new Blob([payload]).stream().pipeThrough(ds);
+      const ab = await new Response(stream).arrayBuffer();
+      return new Uint8Array(ab);
+    }
+    if (typeof require === 'function') {
+      const zlib = require('zlib');
+      return new Uint8Array(zlib.inflateRawSync(payload));
+    }
+    throw new Error('Deflate decompression is unavailable in this environment.');
+  }
+
+  async function parseXlsxBytes(bytes, sheetIndex = 0) {
+    const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+    const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+
+    let eocd = -1;
+    const minOff = Math.max(0, u8.length - 65558);
+    for (let i = u8.length - 22; i >= minOff; i--) {
+      if (u8[i] === 0x50 && u8[i + 1] === 0x4b && u8[i + 2] === 0x05 && u8[i + 3] === 0x06) {
+        eocd = i;
+        break;
+      }
+    }
+    if (eocd < 0) throw new Error('Invalid .xlsx archive (missing ZIP central directory).');
+
+    const cdCount = dv.getUint16(eocd + 10, true);
+    const cdOffset = dv.getUint32(eocd + 16, true);
+    const decoder = new TextDecoder('utf-8');
+    const entries = new Map();
+
+    let pos = cdOffset;
+    for (let k = 0; k < cdCount && pos + 46 <= u8.length; k++) {
+      if (dv.getUint32(pos, true) !== 0x02014b50) break;
+      const method = dv.getUint16(pos + 10, true);
+      const compSize = dv.getUint32(pos + 20, true);
+      const nameLen = dv.getUint16(pos + 28, true);
+      const extraLen = dv.getUint16(pos + 30, true);
+      const commentLen = dv.getUint16(pos + 32, true);
+      const lho = dv.getUint32(pos + 42, true);
+      const name = decoder.decode(u8.subarray(pos + 46, pos + 46 + nameLen)).replace(/^\/+/, '');
+      entries.set(name, { method, compSize, lho });
+      pos += 46 + nameLen + extraLen + commentLen;
+    }
+
+    async function readEntryText(path) {
+      const e = entries.get(path);
+      if (!e) return null;
+      if (dv.getUint32(e.lho, true) !== 0x04034b50) throw new Error(`Corrupt ZIP entry: ${path}`);
+      const fnLen = dv.getUint16(e.lho + 26, true);
+      const exLen = dv.getUint16(e.lho + 28, true);
+      const start = e.lho + 30 + fnLen + exLen;
+      const payload = u8.subarray(start, start + e.compSize);
+      const raw = await inflateZipPayload(payload, e.method);
+      return decoder.decode(raw);
+    }
+
+    // Shared strings
+    const sharedStrings = [];
+    const ssXml = await readEntryText('xl/sharedStrings.xml');
+    if (ssXml) {
+      const siRe = /<si\b[^>]*>([\s\S]*?)<\/si>/g;
+      let siMatch;
+      while ((siMatch = siRe.exec(ssXml)) !== null) {
+        const inner = siMatch[1];
+        const tRe = /<t\b[^>]*>([\s\S]*?)<\/t>/g;
+        let tMatch;
+        let combined = '';
+        while ((tMatch = tRe.exec(inner)) !== null) {
+          combined += unescapeXml(tMatch[1]);
+        }
+        sharedStrings.push(combined);
+      }
+    }
+
+    // Workbook sheet names and paths
+    const relMap = new Map();
+    const relsXml = await readEntryText('xl/_rels/workbook.xml.rels');
+    if (relsXml) {
+      const relRe = /<Relationship\b([^>]+?)\/?>/g;
+      let rm;
+      while ((rm = relRe.exec(relsXml)) !== null) {
+        const attrs = rm[1];
+        const idM = /\bId="([^"]+)"/.exec(attrs);
+        const tgtM = /\bTarget="([^"]+)"/.exec(attrs);
+        if (idM && tgtM) {
+          let tgt = tgtM[1].replace(/^\/+/, '');
+          if (!tgt.startsWith('xl/')) tgt = `xl/${tgt}`;
+          relMap.set(idM[1], tgt);
+        }
+      }
+    }
+
+    const sheets = [];
+    const wbXml = await readEntryText('xl/workbook.xml');
+    if (wbXml) {
+      const shRe = /<sheet\b([^>]+?)\/?>/g;
+      let sm;
+      while ((sm = shRe.exec(wbXml)) !== null) {
+        const attrs = sm[1];
+        const nameM = /\bname="([^"]*)"/.exec(attrs);
+        const ridM = /\b(?:r:)?id="([^"]+)"/.exec(attrs);
+        const path = ridM ? relMap.get(ridM[1]) : null;
+        if (path && entries.has(path)) {
+          sheets.push({ name: unescapeXml(nameM ? nameM[1] : `Sheet${sheets.length + 1}`), path });
+        }
+      }
+    }
+    if (!sheets.length) {
+      const wsPaths = [...entries.keys()].filter((k) => /^xl\/worksheets\/sheet\d+\.xml$/i.test(k)).sort();
+      wsPaths.forEach((p, idx) => sheets.push({ name: `Sheet${idx + 1}`, path: p }));
+    }
+    if (!sheets.length) throw new Error('No worksheets found inside .xlsx file.');
+
+    const safeIdx = Math.max(0, Math.min(sheetIndex, sheets.length - 1));
+    const chosen = sheets[safeIdx];
+    const wsXml = await readEntryText(chosen.path);
+    if (!wsXml) throw new Error(`Missing worksheet XML: ${chosen.path}`);
+
+    const rows = [];
+    const rowRe = /<row\b[^>]*>([\s\S]*?)<\/row>/g;
+    let rMatch;
+    while ((rMatch = rowRe.exec(wsXml)) !== null) {
+      const rowContent = rMatch[1];
+      const rowArr = [];
+      let seqCol = 0;
+      const cellRe = /<c\b([^>]*)(?:\/>|>([\s\S]*?)<\/c>)/g;
+      let cMatch;
+      while ((cMatch = cellRe.exec(rowContent)) !== null) {
+        const attrs = cMatch[1] || '';
+        const body = cMatch[2] || '';
+        const refM = /\br="([^"]+)"/.exec(attrs);
+        const colIdx = refM ? colIndexFromRef(refM[1]) : seqCol;
+        if (colIdx < 0) continue;
+        seqCol = colIdx + 1;
+        if (!body) { rowArr[colIdx] = ''; continue; }
+
+        const typeM = /\bt="([^"]+)"/.exec(attrs);
+        const cType = typeM ? typeM[1] : '';
+        let val = '';
+        if (cType === 'inlineStr') {
+          const tRe = /<t\b[^>]*>([\s\S]*?)<\/t>/g;
+          let tm;
+          while ((tm = tRe.exec(body)) !== null) val += unescapeXml(tm[1]);
+        } else {
+          const vM = /<v\b[^>]*>([\s\S]*?)<\/v>/.exec(body);
+          if (vM) {
+            const rawV = vM[1];
+            if (cType === 's') val = sharedStrings[Number(rawV)] ?? '';
+            else if (cType === 'str') val = unescapeXml(rawV);
+            else if (cType === 'b') val = rawV === '1';
+            else if (cType === 'e') val = '';
+            else val = (rawV !== '' && Number.isFinite(Number(rawV))) ? Number(rawV) : unescapeXml(rawV);
+          }
+        }
+        rowArr[colIdx] = val;
+      }
+      for (let c = 0; c < rowArr.length; c++) {
+        if (rowArr[c] === undefined) rowArr[c] = '';
+      }
+      if (rowArr.some((x) => x !== '')) rows.push(rowArr);
+    }
+
+    return {
+      sheetName: chosen.name,
+      sheetNames: sheets.map((s) => s.name),
+      sheetIndex: safeIdx,
+      rows,
+    };
+  }
+
+  async function readSpreadsheetBuffer(arrayBuffer, filename, sheetIndex = 0) {
+    const ext = String(filename || '').split('.').pop().toLowerCase();
+    if (ext === 'csv' || ext === 'txt' || ext === 'tsv') {
+      const text = new TextDecoder('utf-8').decode(new Uint8Array(arrayBuffer));
+      return { sheetName: filename, sheetNames: [filename], sheetIndex: 0, rows: parseDelimitedText(text) };
+    }
+    if (typeof window !== 'undefined' && window.XLSX && window.XLSX.read && window.XLSX.utils) {
+      const wb = window.XLSX.read(arrayBuffer, { type: 'array' });
+      const sheetNames = wb.SheetNames || [];
+      if (!sheetNames.length) throw new Error('Workbook contains no sheets.');
+      const safeIdx = Math.max(0, Math.min(sheetIndex, sheetNames.length - 1));
+      const sheetName = sheetNames[safeIdx];
+      const rows = window.XLSX.utils.sheet_to_json(wb.Sheets[sheetName], { header: 1, defval: '' });
+      return { sheetName, sheetNames, sheetIndex: safeIdx, rows };
+    }
+    if (ext === 'xlsx' || ext === 'xlsm') {
+      return parseXlsxBytes(arrayBuffer, sheetIndex);
+    }
+    if (ext === 'xls' || ext === 'ods') {
+      throw new Error(`Legacy .${ext} requires SheetJS online; please re-save as .xlsx or .csv.`);
+    }
+    throw new Error(`Unsupported file extension ".${ext}". Please upload .xlsx, .xls, or .csv.`);
+  }
+
+  async function readSpreadsheetFile(file, sheetIndex = 0) {
+    const buf = await file.arrayBuffer();
+    return readSpreadsheetBuffer(buf, file.name, sheetIndex);
+  }
+
   return {
     slugify,
     sanitizeSheetName,
     buildXlsxBytes,
     exportSheetsToXlsx,
     exportSvgToImage,
+    parseDelimitedText,
+    parseXlsxBytes,
+    readSpreadsheetBuffer,
+    readSpreadsheetFile,
   };
 });
