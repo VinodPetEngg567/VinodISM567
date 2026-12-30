@@ -2,7 +2,11 @@ import math
 
 import pytest
 
-from petrocalc.reservoir.decline_curve import arps_decline_analysis
+from petrocalc.reservoir.decline_curve import (
+    arps_decline_analysis,
+    duong_decline_analysis,
+    ple_decline_analysis,
+)
 from petrocalc.units import DAYS_PER_YEAR
 
 
@@ -42,3 +46,44 @@ def test_hyperbolic_and_modified_hyperbolic():
 def test_decline_warning_for_b_gt_1():
     res = arps_decline_analysis(qi=500.0, di_annual=0.40, b=1.2, q_econ=25.0, t_max_yr=15.0)
     assert res.warning is not None
+
+
+def test_ple_reduces_to_exponential_when_n_is_1():
+    # For n = 1, PLE q(t) = qi * exp(-(d_inf + d1) * tau) == Arps Exponential with Di_yr = 365 * (d_inf + d1)
+    d1_day = 0.001
+    d_inf_day = 0.0002
+    di_yr = (d1_day + d_inf_day) * DAYS_PER_YEAR
+    ple = ple_decline_analysis(qi=1000.0, d1_day=d1_day, n=1.0, d_inf_day=d_inf_day, q_econ=50.0, t_max_yr=10.0)
+    exp_res = arps_decline_analysis(qi=1000.0, di_annual=di_yr, b=0.0, q_econ=50.0, t_max_yr=10.0)
+    assert ple.regime == "Power Law Exponential (PLE)"
+    assert ple.eur == pytest.approx(exp_res.eur, rel=1e-7)
+    assert ple.forecast_cumulative == pytest.approx(exp_res.forecast_cumulative, rel=1e-7)
+    assert ple.time_to_econ_limit_yr == pytest.approx(exp_res.time_to_econ_limit_yr, rel=1e-7)
+
+
+def test_ple_tight_oil_behavior_and_validation():
+    res = ple_decline_analysis(qi=1200.0, d1_day=0.035, n=0.35, d_inf_day=0.00015, q_econ=25.0, t_max_yr=20.0)
+    assert res.points[0].rate == pytest.approx(1200.0)
+    assert res.points[0].cumulative == 0.0
+    assert res.points[-1].rate < res.points[0].rate
+    assert res.eur is not None and res.eur > res.forecast_cumulative
+    with pytest.raises(ValueError):
+        ple_decline_analysis(qi=1200.0, d1_day=0.035, n=1.2)
+
+
+def test_duong_analytical_cumulative_and_flush_peak():
+    res = duong_decline_analysis(q1=1100.0, a_day=0.95, m=1.18, q_econ=25.0, t_max_yr=20.0)
+    assert res.regime == "Duong (2011)"
+    assert res.points[0].rate == pytest.approx(1100.0)
+    assert res.points[0].cumulative == 0.0
+    # Verify exact analytical bound: Np_max = (q1 / a) * (exp(a / (m - 1)) - 1)
+    max_possible = (1100.0 / 0.95) * (math.exp(0.95 / (1.18 - 1.0)) - 1.0)
+    assert res.eur is not None and 0.0 < res.eur < max_possible
+    assert res.warning is None
+
+    # When a > m, Duong exhibits a brief flush peak before declining
+    flush = duong_decline_analysis(q1=900.0, a_day=1.40, m=1.18, q_econ=25.0, t_max_yr=15.0)
+    assert flush.warning is not None and flush.switch_time_yr is not None and flush.switch_time_yr > 0.0
+    with pytest.raises(ValueError):
+        duong_decline_analysis(q1=900.0, a_day=1.0, m=0.95)
+

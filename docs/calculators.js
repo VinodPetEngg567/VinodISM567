@@ -497,6 +497,154 @@
     return { regime, effectiveAnnualDecline: effDecline, switchTimeYr: tSwitch, timeToEconLimitYr: tEl, eur, forecastCumulative: points[points.length - 1].cumulative, points, warning };
   }
 
+  const GL8_NODES = [
+    -0.9602898564975363, -0.7966664774136267, -0.5255324099163290, -0.1834346424956498,
+    0.1834346424956498, 0.5255324099163290, 0.7966664774136267, 0.9602898564975363,
+  ];
+  const GL8_WEIGHTS = [
+    0.1012285362903763, 0.2223810344533745, 0.3137066458778873, 0.3626837833783620,
+    0.3626837833783620, 0.3137066458778873, 0.2223810344533745, 0.1012285362903763,
+  ];
+
+  function pleCumSegment(qi, dHat, dInfDay, n, tauA, tauB, panels = 4) {
+    if (tauB <= tauA) return 0;
+    const halfN = 0.5 * n;
+    const invHalfN = 2.0 / n;
+    const sA = tauA ** halfN;
+    const sB = tauB ** halfN;
+    const ds = (sB - sA) / panels;
+    let total = 0;
+    for (let p = 0; p < panels; p++) {
+      const lo = sA + p * ds;
+      const hi = lo + ds;
+      const mid = 0.5 * (lo + hi);
+      const half = 0.5 * (hi - lo);
+      let segSum = 0;
+      for (let k = 0; k < GL8_NODES.length; k++) {
+        const s = mid + half * GL8_NODES[k];
+        const tau = s ** invHalfN;
+        const exponent = dInfDay * tau + dHat * (s * s);
+        const qVal = exponent < 700 ? qi * Math.exp(-exponent) : 0;
+        const jac = invHalfN * (s ** (invHalfN - 1.0));
+        segSum += GL8_WEIGHTS[k] * qVal * jac;
+      }
+      total += half * segSum;
+    }
+    return total;
+  }
+
+  function pleDeclineAnalysis({ qi, d1Day, n = 0.35, dInfDay = 0.00015, qEcon = 20, tMaxYr = 20, steps = 40 }) {
+    validatePositive('Initial rate (qi)', qi);
+    validatePositive('Day-1 decline constant (D1)', d1Day);
+    if (!Number.isFinite(n) || n < 0.05 || n > 1.0) throw new Error('PLE time exponent n must be between 0.05 and 1.0.');
+    if (!Number.isFinite(dInfDay) || dInfDay < 0) throw new Error('Terminal decline D∞ must be >= 0.');
+    if (!Number.isFinite(qEcon) || qEcon <= 0 || qEcon >= qi) throw new Error('Economic limit must satisfy 0 < q_el < qi.');
+    validatePositive('Forecast horizon', tMaxYr);
+
+    const dHat = d1Day / n;
+    const rateAtTau = (tau) => {
+      const expVal = dInfDay * tau + dHat * (tau ** n);
+      return expVal < 700 ? qi * Math.exp(-expVal) : 0;
+    };
+
+    const dtStep = tMaxYr / steps;
+    const points = [];
+    let cum = 0;
+    let prevTau = 0;
+    for (let i = 0; i <= steps; i++) {
+      const tYr = i * dtStep;
+      const tau = tYr * U.DAYS_PER_YEAR;
+      if (i > 0) cum += pleCumSegment(qi, dHat, dInfDay, n, prevTau, tau, 4);
+      const q = rateAtTau(tau);
+      const dInstYr = U.DAYS_PER_YEAR * (dInfDay + d1Day * (Math.max(tau, 1.0) ** (n - 1.0)));
+      points.push({ tYr, rate: q, cumulative: cum, nominalDeclineAnnual: dInstYr });
+      prevTau = tau;
+    }
+
+    let tLo = 0, tHi = Math.max(1.0, tMaxYr);
+    for (let i = 0; i < 40; i++) {
+      if (rateAtTau(tHi * U.DAYS_PER_YEAR) <= qEcon) break;
+      tHi *= 2.0;
+    }
+    for (let i = 0; i < 64; i++) {
+      const mid = 0.5 * (tLo + tHi);
+      if (rateAtTau(mid * U.DAYS_PER_YEAR) > qEcon) tLo = mid;
+      else tHi = mid;
+    }
+    const tEl = 0.5 * (tLo + tHi);
+    const eur = pleCumSegment(qi, dHat, dInfDay, n, 0, tEl * U.DAYS_PER_YEAR, 24);
+    const effDecline = 1.0 - rateAtTau(U.DAYS_PER_YEAR) / qi;
+
+    return {
+      regime: 'Power Law Exponential (PLE)',
+      effectiveAnnualDecline: effDecline,
+      switchTimeYr: null,
+      timeToEconLimitYr: tEl,
+      eur,
+      forecastCumulative: points[points.length - 1].cumulative,
+      points,
+      warning: null,
+    };
+  }
+
+  function duongDeclineAnalysis({ q1, aDay = 1.0, m = 1.18, qEcon = 20, tMaxYr = 20, steps = 40 }) {
+    validatePositive('Day-1 rate (q1)', q1);
+    validatePositive('Intercept constant (a)', aDay);
+    if (!Number.isFinite(m) || m <= 1.0 || m > 2.5) throw new Error('Duong slope m must satisfy 1.0 < m <= 2.5.');
+    if (!Number.isFinite(qEcon) || qEcon <= 0 || qEcon >= q1) throw new Error('Economic limit must satisfy 0 < q_el < q1.');
+    validatePositive('Forecast horizon', tMaxYr);
+
+    const evalAtYr = (tYr) => {
+      const tau = 1.0 + tYr * U.DAYS_PER_YEAR;
+      const expArg = (aDay / (1.0 - m)) * ((tau ** (1.0 - m)) - 1.0);
+      const expFactor = Math.exp(Math.min(expArg, 700));
+      const q = q1 * (tau ** (-m)) * expFactor;
+      const cum = (q1 / aDay) * (expFactor - 1.0);
+      const dInstYr = U.DAYS_PER_YEAR * (m / tau - aDay * (tau ** (-m)));
+      return { q, cum, dInstYr };
+    };
+
+    const dtStep = tMaxYr / steps;
+    const points = [];
+    for (let i = 0; i <= steps; i++) {
+      const tYr = i * dtStep;
+      const { q, cum, dInstYr } = evalAtYr(tYr);
+      points.push({ tYr, rate: q, cumulative: cum, nominalDeclineAnnual: dInstYr });
+    }
+
+    const tauPeak = Math.max(1.0, (aDay / m) ** (1.0 / (m - 1.0)));
+    const tPeakYr = (tauPeak - 1.0) / U.DAYS_PER_YEAR;
+
+    let tLo = tPeakYr, tHi = Math.max(tPeakYr + 1.0, tMaxYr);
+    for (let i = 0; i < 48; i++) {
+      if (evalAtYr(tHi).q <= qEcon) break;
+      tHi *= 2.0;
+    }
+    for (let i = 0; i < 64; i++) {
+      const mid = 0.5 * (tLo + tHi);
+      if (evalAtYr(mid).q > qEcon) tLo = mid;
+      else tHi = mid;
+    }
+    const tEl = 0.5 * (tLo + tHi);
+    const eur = evalAtYr(tEl).cum;
+    const effDecline = 1.0 - evalAtYr(1.0).q / q1;
+
+    const warning = aDay > m
+      ? `With a (${aDay.toFixed(2)}/d) > m (${m.toFixed(2)}), Duong rate rises briefly to a flush peak at ${(tPeakYr * U.DAYS_PER_YEAR).toFixed(1)} days before declining.`
+      : null;
+
+    return {
+      regime: 'Duong (2011)',
+      effectiveAnnualDecline: effDecline,
+      switchTimeYr: aDay > m ? tPeakYr : null,
+      timeToEconLimitYr: tEl,
+      eur,
+      forecastCumulative: points[points.length - 1].cumulative,
+      points,
+      warning,
+    };
+  }
+
   /* ── 4. Near-Wellbore Flow Model + Hawkins Skin ─────────────────── */
   function hawkinsSkin(kMd, kSkinMd, rSkinFt, rWFt) {
     validatePositive('Matrix permeability (k)', kMd);
@@ -1167,7 +1315,7 @@
     calculateGasProperties, leeGonzalezEakinViscosity, recombinedWellstreamGravity,
     standingBubblePoint, standingRs, standingBo, vasquezBeggsCo, beggsRobinsonViscosity,
     classifyReservoirFluid, analyzeGasFluid, analyzeOilFluid,
-    arpsDeclineAnalysis,
+    arpsDeclineAnalysis, pleDeclineAnalysis, duongDeclineAnalysis,
     hawkinsSkin, negEi, radiusOfInvestigationFt, nearWellboreOilFlow, nearWellboreGasFlow,
     inferFluidFromGradient, analyzeMdt,
     oilGravityProperties, gasGravityProperties, hydrostaticGradient, geothermalTemperature,

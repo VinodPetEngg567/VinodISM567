@@ -1,6 +1,10 @@
 """Reservoir Engineering calculator modules."""
 
-from petrocalc.reservoir.decline_curve import arps_decline_analysis
+from petrocalc.reservoir.decline_curve import (
+    arps_decline_analysis,
+    duong_decline_analysis,
+    ple_decline_analysis,
+)
 from petrocalc.reservoir.gas_properties import (
     calculate_gas_properties,
     dak_z_factor,
@@ -68,6 +72,8 @@ __all__ = [
     "analyze_gas_fluid",
     "analyze_oil_fluid",
     "arps_decline_analysis",
+    "ple_decline_analysis",
+    "duong_decline_analysis",
     "hawkins_skin",
     "neg_ei",
     "radius_of_investigation_ft",

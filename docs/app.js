@@ -69,11 +69,17 @@
     },
 
     dca: {
+      model: 'arps', // 'arps' | 'ple' | 'duong'
       fluid: 'oil',
       qi: 1000,
       diPct: 38,
       b: 0.65,
       dMinPct: 7,
+      d1Day: 0.035,
+      pleN: 0.35,
+      dInfDay: 0.00015,
+      duongA: 1.10,
+      duongM: 1.14,
       qEcon: 25,
       tMaxYr: 20,
       logScale: false,
@@ -156,9 +162,11 @@
       { label: 'Offshore Dry Gas', apply: () => Object.assign(state.vol, { fluid: 'gas', gasBgMode: 'ptz', areaAcres: 1600, netPayFt: 52, porosityPct: 18, swPct: 22, pressurePsia: 4100, temperatureF: 205, zFactor: 0.92, gasRfPct: 80 }) },
     ],
     dca: [
-      { label: 'Conventional Oil (Exp)', apply: () => Object.assign(state.dca, { fluid: 'oil', qi: 650, diPct: 22, b: 0.0, dMinPct: 0, qEcon: 20, tMaxYr: 20 }) },
-      { label: 'Tight Oil (Mod Hyp)', apply: () => Object.assign(state.dca, { fluid: 'oil', qi: 1200, diPct: 62, b: 1.0, dMinPct: 8, qEcon: 25, tMaxYr: 25 }) },
-      { label: 'Gas Well (Hyperbolic)', apply: () => Object.assign(state.dca, { fluid: 'gas', qi: 4500, diPct: 40, b: 0.65, dMinPct: 6, qEcon: 150, tMaxYr: 20 }) },
+      { label: 'Conventional Oil (Arps Exp)', apply: () => Object.assign(state.dca, { model: 'arps', fluid: 'oil', qi: 650, diPct: 22, b: 0.0, dMinPct: 0, qEcon: 20, tMaxYr: 20 }) },
+      { label: 'Tight Oil (Arps Mod Hyp)', apply: () => Object.assign(state.dca, { model: 'arps', fluid: 'oil', qi: 1200, diPct: 62, b: 1.0, dMinPct: 8, qEcon: 25, tMaxYr: 25 }) },
+      { label: 'Gas Well (Arps Hyperbolic)', apply: () => Object.assign(state.dca, { model: 'arps', fluid: 'gas', qi: 4500, diPct: 40, b: 0.65, dMinPct: 6, qEcon: 150, tMaxYr: 20 }) },
+      { label: 'Shale Oil (PLE — Ilk)', apply: () => Object.assign(state.dca, { model: 'ple', fluid: 'oil', qi: 1200, d1Day: 0.035, pleN: 0.35, dInfDay: 0.00015, qEcon: 25, tMaxYr: 20 }) },
+      { label: 'Tight Gas (Duong 2011)', apply: () => Object.assign(state.dca, { model: 'duong', fluid: 'gas', qi: 5500, duongA: 1.10, duongM: 1.14, qEcon: 150, tMaxYr: 20 }) },
     ],
     wellbore: [
       { label: 'Damaged Oil (Hawkins s>0)', apply: () => Object.assign(state.wb, { fluid: 'oil', regime: 'transient', skinMode: 'hawkins', kMd: 45, kSkinMd: 12, rSkinFt: 4.5, hFt: 32, pResPsia: 3200, pwfPsia: 2100, muCp: 1.4, bo: 1.25, reFt: 1050, rwFt: 0.354, timeHr: 72 }) },
@@ -1687,9 +1695,15 @@
     bindNum('pvt-rsi', (x) => { g.rsInitial = fromDisp.gor(x); });
   }
 
-  /* ── Tool 3: Arps Decline Curve ────────────────────────────────── */
+  /* ── Tool 3: Decline Curve Analysis (Arps, PLE, Duong) ─────────── */
   function renderDca(ws) {
     const d = state.dca, isOil = d.fluid === 'oil';
+    const model = d.model || 'arps';
+    const d1Day = d.d1Day ?? 0.035;
+    const pleN = d.pleN ?? 0.35;
+    const dInfDay = d.dInfDay ?? 0.00015;
+    const duongA = d.duongA ?? 1.10;
+    const duongM = d.duongM ?? 1.14;
     const rateFn = isOil ? toDisp.oilRate : toDisp.gasRate;
     const rateInvFn = isOil ? fromDisp.oilRate : fromDisp.gasRate;
     const rUnit = isOil ? unitLabel.oilRate() : unitLabel.gasRate();
@@ -1698,34 +1712,74 @@
 
     let resultsHtml = '';
     try {
-      const r = C.arpsDeclineAnalysis({ qi: d.qi, diAnnual: d.diPct / 100, b: d.b, qEcon: d.qEcon, tMaxYr: d.tMaxYr, dMinAnnual: d.dMinPct / 100, steps: 48 });
+      let r;
+      if (model === 'ple') {
+        r = C.pleDeclineAnalysis({ qi: d.qi, d1Day, n: pleN, dInfDay, qEcon: d.qEcon, tMaxYr: d.tMaxYr, steps: 48 });
+      } else if (model === 'duong') {
+        r = C.duongDeclineAnalysis({ q1: d.qi, aDay: duongA, m: duongM, qEcon: d.qEcon, tMaxYr: d.tMaxYr, steps: 48 });
+      } else {
+        r = C.arpsDeclineAnalysis({ qi: d.qi, diAnnual: d.diPct / 100, b: d.b, qEcon: d.qEcon, tMaxYr: d.tMaxYr, dMinAnnual: d.dMinPct / 100, steps: 48 });
+      }
+
+      const maxPlotRate = Math.max(rateFn(d.qi), ...r.points.map((p) => rateFn(p.rate)));
       const chart = renderLineChart({
         series: [{ points: r.points.map((p) => ({ x: p.tYr, y: rateFn(p.rate) })), color: isOil ? '#b2630e' : '#1b7a54' }],
         hLines: [{ y: rateFn(d.qEcon), color: '#b42318', label: `Econ. Limit ${fmt(rateFn(d.qEcon), 0)}` }],
         secondary: { points: r.points.map((p) => ({ x: p.tYr, y: cumFn(p.cumulative) })), yMin: 0, yMax: Math.max(cumFn(r.forecastCumulative) * 1.1, 0.01), color: '#0b5d6b', label: `Cumulative (${cUnit})`, format: (v) => fmt(v, v < 10 ? 2 : 1) },
         xLabel: 'Time (years)', yLabel: `Rate (${rUnit})`,
-        xMin: 0, xMax: d.tMaxYr, yMin: d.logScale ? Math.max(rateFn(d.qEcon) * 0.5, rateFn(d.qi) * 0.005) : 0, yMax: rateFn(d.qi) * 1.05,
+        xMin: 0, xMax: d.tMaxYr, yMin: d.logScale ? Math.max(rateFn(d.qEcon) * 0.5, rateFn(d.qi) * 0.005) : 0, yMax: maxPlotRate * 1.06,
         logY: d.logScale, yFormat: (v) => fmt(v, 0), xFormat: (v) => fmt(v, 0),
       });
+
+      const subNote = model === 'arps' && r.switchTimeYr
+        ? ` · switch @ ${fmt(r.switchTimeYr, 1)} yr`
+        : model === 'ple'
+          ? ` · D∞ ≈ ${fmt(dInfDay * 365 * 100, 1)}%/yr`
+          : model === 'duong' && r.switchTimeYr
+            ? ` · peak @ ${fmt(r.switchTimeYr * 365, 1)} d`
+            : '';
+
+      const formulaEq = model === 'ple'
+        ? 'q(τ) = qi · exp(−D∞·τ − (D1 / n)·τ^n)   |   D(τ) = D∞ + D1·τ^(n − 1)   (τ in days)'
+        : model === 'duong'
+          ? 'q(τ) = q1 · τ^(−m) · exp[(a / (1 − m)) · (τ^(1 − m) − 1)]   |   Np(τ) = (q1 / a) · [exp(…) − 1]'
+          : 'q(t) = qi / (1 + b·Di·t)^(1/b)   |   Modified Hyperbolic switches to exponential at Dmin';
+
       resultsHtml = `
         ${r.warning ? `<div class="notice warn">${escapeHtml(r.warning)}</div>` : ''}
         <div class="kpi-grid">
           <div class="kpi-card primary"><div class="kpi-label">EUR (at Econ. Limit)</div><div class="kpi-value">${fmt(cumFn(r.eur), 2)}</div><div class="kpi-unit">${cUnit}</div></div>
           <div class="kpi-card"><div class="kpi-label">Time to Econ. Limit</div><div class="kpi-value">${fmt(r.timeToEconLimitYr, 1)}</div><div class="kpi-unit">years</div></div>
-          <div class="kpi-card"><div class="kpi-label">Effective Annual Decline</div><div class="kpi-value">${fmt(r.effectiveAnnualDecline * 100, 1)}%</div><div class="kpi-unit">${r.regime}</div></div>
-          <div class="kpi-card"><div class="kpi-label">${d.tMaxYr}-Yr Cumulative</div><div class="kpi-value">${fmt(cumFn(r.forecastCumulative), 2)}</div><div class="kpi-unit">${cUnit}${r.switchTimeYr ? ` · switch @ ${fmt(r.switchTimeYr, 1)} yr` : ''}</div></div>
+          <div class="kpi-card"><div class="kpi-label">Yr-1 Effective Decline</div><div class="kpi-value">${fmt(r.effectiveAnnualDecline * 100, 1)}%</div><div class="kpi-unit">${escapeHtml(r.regime)}</div></div>
+          <div class="kpi-card"><div class="kpi-label">${d.tMaxYr}-Yr Cumulative</div><div class="kpi-value">${fmt(cumFn(r.forecastCumulative), 2)}</div><div class="kpi-unit">${cUnit}${subNote}</div></div>
         </div>
         <div class="panel">
-          <div class="panel-header"><h2 class="panel-title">Rate &amp; Cumulative Forecast</h2><div class="btn-row"><button class="btn btn-sm" id="btn-dca-log" type="button">${d.logScale ? 'Linear Rate' : 'Log Rate'}</button><button class="btn btn-sm" id="btn-dca-csv" type="button">Export CSV</button></div></div>
+          <div class="panel-header"><h2 class="panel-title">Rate &amp; Cumulative Forecast (${escapeHtml(r.regime)})</h2><div class="btn-row"><button class="btn btn-sm" id="btn-dca-log" type="button">${d.logScale ? 'Linear Rate' : 'Log Rate'}</button><button class="btn btn-sm" id="btn-dca-csv" type="button">Export CSV</button></div></div>
           <div class="panel-body"><div class="chart-wrap">${chart}</div></div>
         </div>
-        <div class="formula-strip"><div class="formula-eq">q(t) = qi / (1 + b·Di·t)^(1/b) &nbsp;·&nbsp; Modified Hyperbolic switches to exponential at Dmin</div><div class="formula-ref">Mirrored by petrocalc/reservoir/decline_curve.py</div></div>
+        <div class="formula-strip"><div class="formula-eq" style="font-family:var(--font-math);font-size:13px;">${formulaEq}</div><div class="formula-ref">Mirrored by petrocalc/reservoir/decline_curve.py</div></div>
       `;
       ws._dcaResult = r;
     } catch (err) {
       resultsHtml = `<div class="notice error">${escapeHtml(err.message)}</div>`;
       ws._dcaResult = null;
     }
+
+    const modelFields = model === 'ple' ? `
+      ${fieldHtml('d-qi', 'Initial Rate (qi)', fmtInput(rateFn(d.qi)), rUnit)}
+      ${fieldHtml('d-d1', 'Day-1 Decline (D1)', d1Day, '1/day')}
+      ${fieldHtml('d-plen', 'Time Exponent (n)', pleN, '0.05 – 1.0')}
+      ${fieldHtml('d-dinf', 'Terminal Decline (D∞)', dInfDay, '1/day')}
+    ` : model === 'duong' ? `
+      ${fieldHtml('d-qi', 'Day-1 Rate (q1)', fmtInput(rateFn(d.qi)), rUnit)}
+      ${fieldHtml('d-da', 'Intercept (a)', duongA, '1/day')}
+      ${fieldHtml('d-dm', 'Slope Exponent (m)', duongM, '> 1.0')}
+    ` : `
+      ${fieldHtml('d-qi', 'Initial Rate (qi)', fmtInput(rateFn(d.qi)), rUnit)}
+      ${fieldHtml('d-di', 'Initial Decline (Di)', d.diPct, '%/yr nom.')}
+      ${fieldHtml('d-b', 'Hyperbolic Exp. (b)', d.b, '0 – 2')}
+      ${fieldHtml('d-dmin', 'Terminal Decline', d.dMinPct, '%/yr')}
+    `;
 
     ws.innerHTML = `
       <div class="workbench">
@@ -1737,10 +1791,15 @@
               <button class="seg-btn ${!isOil ? 'active' : ''}" data-dca-fluid="gas" type="button">Gas Well</button>
             </div>
             <div class="form-grid">
-              ${fieldHtml('d-qi', 'Initial Rate (qi)', fmtInput(rateFn(d.qi)), rUnit)}
-              ${fieldHtml('d-di', 'Initial Decline (Di)', d.diPct, '%/yr nom.')}
-              ${fieldHtml('d-b', 'Hyperbolic Exp. (b)', d.b, '0 – 2')}
-              ${fieldHtml('d-dmin', 'Terminal Decline', d.dMinPct, '%/yr')}
+              <div class="field full">
+                <label for="d-model">Decline Model</label>
+                <select id="d-model">
+                  <option value="arps" ${model === 'arps' ? 'selected' : ''}>Arps (Exp / Hyp / Mod Hyp)</option>
+                  <option value="ple" ${model === 'ple' ? 'selected' : ''}>Power Law Exponential — PLE (Ilk et al.)</option>
+                  <option value="duong" ${model === 'duong' ? 'selected' : ''}>Duong (2011 Fracture Flow)</option>
+                </select>
+              </div>
+              ${modelFields}
               ${fieldHtml('d-qel', 'Economic Limit', fmtInput(rateFn(d.qEcon)), rUnit)}
               ${fieldHtml('d-tmax', 'Forecast Horizon', d.tMaxYr, 'years')}
             </div>
@@ -1750,6 +1809,7 @@
       </div>
     `;
     bindPreset();
+    document.getElementById('d-model')?.addEventListener('change', (e) => { d.model = e.target.value; render(); });
     ws.querySelectorAll('[data-dca-fluid]').forEach((b) => b.onclick = () => {
       if (b.dataset.dcaFluid !== d.fluid) { d.fluid = b.dataset.dcaFluid; d.qi = d.fluid === 'gas' ? 4500 : 1000; d.qEcon = d.fluid === 'gas' ? 150 : 25; render(); }
     });
@@ -1757,12 +1817,21 @@
     bindNum('d-di', (x) => { d.diPct = x; });
     bindNum('d-b', (x) => { d.b = x; });
     bindNum('d-dmin', (x) => { d.dMinPct = x; });
+    bindNum('d-d1', (x) => { d.d1Day = x; });
+    bindNum('d-plen', (x) => { d.pleN = x; });
+    bindNum('d-dinf', (x) => { d.dInfDay = x; });
+    bindNum('d-da', (x) => { d.duongA = x; });
+    bindNum('d-dm', (x) => { d.duongM = x; });
     bindNum('d-qel', (x) => { d.qEcon = rateInvFn(x); });
     bindNum('d-tmax', (x) => { d.tMaxYr = x; });
     document.getElementById('btn-dca-log')?.addEventListener('click', () => { d.logScale = !d.logScale; render(); });
     document.getElementById('btn-dca-csv')?.addEventListener('click', () => {
       if (!ws._dcaResult) return;
-      downloadCsv('arps_decline_forecast.csv', [['Time_yr', `Rate_${rUnit}`, `Cumulative_${cUnit}`], ...ws._dcaResult.points.map((p) => [p.tYr.toFixed(3), rateFn(p.rate).toFixed(2), cumFn(p.cumulative).toFixed(4)])]);
+      downloadCsv(`${model}_decline_forecast.csv`, [
+        ['Model', ws._dcaResult.regime],
+        ['Time_yr', `Rate_${rUnit}`, `Cumulative_${cUnit}`],
+        ...ws._dcaResult.points.map((p) => [p.tYr.toFixed(3), rateFn(p.rate).toFixed(2), cumFn(p.cumulative).toFixed(4)]),
+      ]);
     });
   }
 
@@ -2282,7 +2351,7 @@
       tabs: [
         { id: 'volumetrics', label: 'Volumetrics (OOIP / OGIP)' },
         { id: 'pvt', label: 'PVT Analysis' },
-        { id: 'dca', label: 'Arps Decline Curve' },
+        { id: 'dca', label: 'Decline Curve (DCA)' },
         { id: 'wellbore', label: 'Near-Wellbore Flow Model' },
         { id: 'general', label: 'MDT & General Calculations' },
       ],

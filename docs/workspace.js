@@ -47,12 +47,22 @@
       {
         title: 'Arps Decline Family (Exponential, Harmonic, Hyperbolic)',
         math: 'q(t) = qi / (1 + b · Di · t)^(1/b)   [b > 0]   |   q(t) = qi · exp(−Di · t)   [b = 0]',
-        ref: 'Arps (1945) empirical rate-time relations. Nominal Di converted from effective annual decline.',
+        ref: 'Arps (1945) empirical rate-time relations. Nominal Di (1/yr) relates to effective annual decline via De = 1 − (1 + b·Di)^(−1/b).',
       },
       {
         title: 'Modified Hyperbolic (Terminal Decline Switch)',
-        math: 'Switch time t_sw when D(t) = Di / (1 + b·Di·t) = D_min  ⇒  Exponential tail q(t) = q_sw · exp(−D_min·(t − t_sw))',
+        math: 'Switch time t_sw = (Di / D_min − 1) / (b · Di)  ⇒  Exponential tail q(t) = q_sw · exp(−D_min·(t − t_sw))',
         ref: 'Prevents unbounded EUR for b ≥ 1.0 in unconventional/tight reservoirs by transitioning to terminal exponential decline D_min.',
+      },
+      {
+        title: 'Power Law Exponential — PLE (Ilk et al., 2008)',
+        math: 'q(τ) = qi · exp(−D_∞·τ − (D1 / n)·τ^n)   |   D(τ) = D_∞ + D1·τ^(n − 1)   (τ in days)',
+        ref: 'Captures transient linear/bilinear decline in tight oil and shale gas (0 < n < 1) transitioning smoothly to late-time terminal exponential decline D_∞.',
+      },
+      {
+        title: 'Duong (2011) Unconventional Fracture Flow',
+        math: 'q(τ) = q1 · τ^(−m) · exp[(a / (1 − m)) · (τ^(1 − m) − 1)]   |   Np(τ) = (q1 / a) · [exp(…) − 1]',
+        ref: 'Derived from log-log linear q/Np = a·τ^(−m) (SPE-137748, m > 1, τ ≥ 1 day). Yields finite analytical reserves Np_max = (q1/a)·[exp(a/(m − 1)) − 1].',
       },
     ],
     wellbore: [
