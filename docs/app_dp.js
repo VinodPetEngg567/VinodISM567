@@ -836,6 +836,29 @@
         xFormat: (v) => A.fmt(v, 0), yFormat: (v) => A.fmt(v, 0),
       });
 
+      const eqList = (window.PetroWorkspace && window.PetroWorkspace.getEquations)
+        ? window.PetroWorkspace.getEquations('ipr')
+        : [];
+      const activeIprKey = isOil ? x.iprModel : 'fetkovich_oil';
+      const activeVlpKey = (isOil && x.useVlp) ? x.vlpModel : null;
+      const eqPanelHtml = eqList.length ? `
+        <div class="panel">
+          <div class="panel-header"><h2 class="panel-title">Governing Equations — IPR &amp; VLP Correlations</h2></div>
+          <div class="panel-body">
+            <div class="eq-grid">
+              ${eqList.map((eq) => {
+                const isAct = eq.key === activeIprKey || eq.key === activeVlpKey;
+                return `<div class="eq-card${isAct ? ' is-active' : ''}">
+                  <div class="eq-head"><div class="eq-title">${A.escapeHtml(eq.title)}</div>${isAct ? '<span class="eq-badge">Active</span>' : ''}</div>
+                  <div class="eq-math">${A.escapeHtml(eq.math)}</div>
+                  <div class="eq-ref">${A.escapeHtml(eq.ref)}</div>
+                </div>`;
+              }).join('')}
+            </div>
+          </div>
+        </div>
+      ` : '';
+
       resHtml = `
         <div class="kpi-grid">
           <div class="kpi-card primary"><div class="kpi-label">AOF (qmax)</div><div class="kpi-value">${A.fmt(rDisp(r.aofRate), 0)}</div><div class="kpi-unit">${rUnit} · ${r.model}</div></div>
@@ -853,6 +876,7 @@
             </div>
           </div>
         </div>
+        ${eqPanelHtml}
       `;
     } catch (err) { resHtml = `<div class="notice error">${A.escapeHtml(err.message)}</div>`; }
 

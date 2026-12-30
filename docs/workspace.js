@@ -121,9 +121,74 @@
     ],
     ipr: [
       {
-        title: '5 Oil IPR Models + Gas Backpressure + 4 VLP Correlations',
-        math: 'Vogel: q/q_max = 1 − 0.2(Pwf/Pr) − 0.8(Pwf/Pr)²   |   Fetkovich: q = C·(Pr² − Pwf²)^n',
-        ref: 'Includes Composite Darcy+Vogel, Standing w/ Flow Efficiency, Wiggins 3-Phase, and Fetkovich Oil paired with Homogeneous, Poettmann-Carpenter, Hagedorn-Brown, and Beggs & Brill VLP.',
+        key: 'vogel',
+        group: 'IPR',
+        title: '1. Vogel (1968) — Saturated Oil IPR',
+        math: 'q / q_max = 1 − 0.2·(Pwf / P̄r) − 0.8·(Pwf / P̄r)²   |   J = 1.8·q_max / P̄r',
+        ref: 'Solution-gas drive below bubble point (P̄r ≤ Pb). q_max calibrated from a single stabilized (q_test, Pwf,test) point.',
+      },
+      {
+        key: 'composite',
+        group: 'IPR',
+        title: '2. Composite (Darcy + Vogel) — Undersaturated Oil IPR',
+        math: 'Pwf ≥ Pb: q = J·(P̄r − Pwf)   |   Pwf < Pb: q = qb + (J·Pb / 1.8)·[1 − 0.2·(Pwf/Pb) − 0.8·(Pwf/Pb)²]',
+        ref: 'qb = J·(P̄r − Pb). Uses constant-PI linear Darcy inflow above bubble point Pb and Vogel curvature below Pb.',
+      },
+      {
+        key: 'standing',
+        group: 'IPR',
+        title: '3. Standing (1970) — Flow-Efficiency Adjusted IPR',
+        math: 'q / q_max = 1.8·FE·(1 − Pwf/P̄r) − 0.8·FE²·(1 − Pwf/P̄r)²',
+        ref: 'Incorporates completion damage or stimulation via Flow Efficiency FE = ΔP_ideal / ΔP_actual (clamped at zero-slope peak when FE > 1).',
+      },
+      {
+        key: 'wiggins',
+        group: 'IPR',
+        title: '4. Wiggins (1994) — Generalized Three-Phase Oil IPR',
+        math: 'q / q_max = 1 − 0.52·(Pwf / P̄r) − 0.48·(Pwf / P̄r)²   |   J = 1.48·q_max / P̄r',
+        ref: 'Generalized three-phase (oil-water-gas) inflow relation capturing relative-permeability curvature below bubble point.',
+      },
+      {
+        key: 'fetkovich_oil',
+        group: 'IPR',
+        title: '5. Fetkovich — Backpressure IPR (Oil & Gas)',
+        math: 'q = C·(P̄r² − Pwf²)^n   |   C = q_test / (P̄r² − Pwf,test²)^n   (0.5 ≤ n ≤ 1.0)',
+        ref: 'Applied to Gas (Mscf/d) and high-rate/turbulent Oil wells: n = 1 represents laminar Darcy flow, n → 0.5 indicates non-Darcy turbulence.',
+      },
+      {
+        key: 'vlp_basis',
+        group: 'VLP',
+        title: '6. Multiphase Superficial Velocities & No-Slip Basis (VLP)',
+        math: 'v_sl = q_L / A_p   |   v_sg = (q_L·GLR·Bg) / A_p   |   v_m = v_sl + v_sg   |   λ_L = v_sl / v_m',
+        ref: 'A_p = π·D²/4, SG_mix = (1 − wc)·SG_o + wc·1.03, sin θ = TVD / MD, and mid-tubing gas density ρ_g = P_mid·γg·28.967 / (Z·R·T_mid).',
+      },
+      {
+        key: 'homogeneous',
+        group: 'VLP',
+        title: '7. Homogeneous (No-Slip) VLP',
+        math: 'ρ_m = λ_L·ρ_L + (1 − λ_L)·ρ_g   |   Pwf = WHP + ρ_m·TVD/144 + f·(MD/D)·ρ_m·v_m² / (2·gc·144)',
+        ref: 'Zero-slip assumption (H_L = λ_L) combining homogeneous mixture hydrostatic head with Darcy-Weisbach friction (f = 0.022).',
+      },
+      {
+        key: 'poettmann_carpenter',
+        group: 'VLP',
+        title: '8. Poettmann–Carpenter (1952) VLP',
+        math: 'D·ρ·v = M_tot / D   |   f_PC = 1.45·(D·ρ·v)^−0.35   |   ΔP_fric = 4·f_PC·(MD/D)·ρ_m·v_m² / (2·gc·144)',
+        ref: 'Empirical energy-loss correlation relating Fanning friction factor f_PC (bounded [0.005, 0.06]) to total mass flux divided by tubing ID.',
+      },
+      {
+        key: 'hagedorn_brown',
+        group: 'VLP',
+        title: '9. Hagedorn–Brown (1965) Slip Holdup VLP',
+        math: 'N_Lv = 1.938·v_sl·(ρ_L/30)^0.25   |   H_L ≥ λ_L   |   ρ_s = H_L·ρ_L + (1 − H_L)·ρ_g   |   ΔP_fric ∝ (ρ_ns²/ρ_s)·v_m²',
+        ref: 'Accounts for liquid-gas velocity slip (H_L > λ_L) at low gas velocity numbers N_gv, raising hydrostatic pressure gradient ρ_s.',
+      },
+      {
+        key: 'beggs_brill',
+        group: 'VLP',
+        title: '10. Beggs & Brill (1973) Inclination-Aware VLP & Nodal Pt',
+        math: 'N_Fr = v_m²/(g·D)   |   H_L(0) = a·λ_L^b / N_Fr^c   |   H_L(θ) = H_L(0)·[1 + 0.3·(sin 1.8θ − ⅓ sin³ 1.8θ)]   |   f_tp = f_ns·e^S',
+        ref: 'Maps Segregated, Transition, Intermittent, and Distributed flow regimes via L1–L4, applies two-phase friction multiplier e^S (y = λ_L/H_L²), and solves Nodal Pwf,IPR(q*) = Pwf,VLP(q*).',
       },
     ],
     choke: [
@@ -509,6 +574,9 @@
 
   window.PetroWorkspace = {
     init,
+    getEquations(tool) {
+      return EQUATION_DOCS[tool] || [];
+    },
     onRender() {
       renderStudyMetaBar();
       updatePrintHeader();
