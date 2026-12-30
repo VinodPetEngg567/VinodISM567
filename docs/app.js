@@ -83,8 +83,10 @@
       qEcon: 25,
       tMaxYr: 20,
       logScale: false,
+      showCum: true,
       fitFromPeak: true,
       overlayFits: true,
+      visibleFits: { arps_exp: true, arps_hyp: true, ple: true, duong: true },
       history: null, // null or [{ tYr, rate }]
       uploadStatus: '',
       sheetNames: [],
@@ -729,7 +731,7 @@
 
   function renderLineChart({
     width = 620, height = 260, series = [], xLabel, yLabel, xMin, xMax, yMin, yMax,
-    scatter = [], marker = null, hLines = [], vBand = null, vLine = null,
+    scatter = [], scatterBehind = false, marker = null, hLines = [], vBand = null, vLine = null,
     yFormat = (v) => fmt(v, 2), xFormat = (v) => fmt(v, 0),
     secondary = null, logX = false, logY = false, invertY = false, readoutMode = 'auto',
   }) {
@@ -780,8 +782,8 @@
       const bx2 = Math.min(width - padR, mapX(vBand.x2));
       if (bx2 > bx1) {
         bandSvg = `
-          <rect x="${bx1.toFixed(1)}" y="${padT}" width="${(bx2 - bx1).toFixed(1)}" height="${plotH}" fill="${vBand.color}" opacity="0.16"/>
-          <text x="${(bx1 + (bx2 - bx1) / 2).toFixed(1)}" y="${padT + 14}" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="9.5" font-weight="600" fill="${vBand.color}">${escapeHtml(vBand.label)}</text>
+          <rect x="${bx1.toFixed(1)}" y="${padT}" width="${(bx2 - bx1).toFixed(1)}" height="${plotH}" fill="${vBand.color}" opacity="${vBand.opacity ?? 0.16}"/>
+          <text x="${((bx2 - bx1) >= 88 ? bx1 + (bx2 - bx1) / 2 : bx1 + 5).toFixed(1)}" y="${padT + 13}" text-anchor="${(bx2 - bx1) >= 88 ? 'middle' : 'start'}" font-family="Arial, Helvetica, sans-serif" font-size="9" font-weight="700" letter-spacing="0.04em" fill="${vBand.textColor || vBand.color}">${escapeHtml(vBand.label)}</text>
         `;
       }
     }
@@ -797,10 +799,15 @@
       `),
     ].join('');
 
-    const hLineSvg = hLines.map((hl) => `
+    const hLineSvg = hLines.map((hl) => {
+      const isLeft = hl.align === 'left';
+      const hx = isLeft ? padL + 6 : width - padR - 4;
+      const anchor = isLeft ? 'start' : 'end';
+      return `
       <line x1="${padL}" y1="${mapY(hl.y).toFixed(1)}" x2="${width - padR}" y2="${mapY(hl.y).toFixed(1)}" stroke="${hl.color}" stroke-width="1.4" stroke-dasharray="4 3"/>
-      <text x="${width - padR - 4}" y="${(mapY(hl.y) - 4).toFixed(1)}" text-anchor="end" font-family="Arial, Helvetica, sans-serif" font-size="9.5" font-weight="600" fill="${hl.color}">${escapeHtml(hl.label)}</text>
-    `).join('');
+      <text x="${hx.toFixed(1)}" y="${(mapY(hl.y) - 4).toFixed(1)}" text-anchor="${anchor}" font-family="Arial, Helvetica, sans-serif" font-size="9.5" font-weight="600" fill="${hl.color}" stroke="${pal.canvas}" stroke-width="3" paint-order="stroke">${escapeHtml(hl.label)}</text>
+    `;
+    }).join('');
 
     let vLineSvg = '';
     if (vLine && vLine.x >= xMin && vLine.x <= xMax) {
@@ -808,9 +815,10 @@
       const flipLeft = vx > width - padR - 105;
       const lx = flipLeft ? vx - 5 : vx + 5;
       const anchor = flipLeft ? 'end' : 'start';
+      const vyOffset = (vBand && vBand.label && !flipLeft && (vx - padL) < 68) ? 26 : 13;
       vLineSvg = `
-        <line x1="${vx.toFixed(1)}" y1="${padT}" x2="${vx.toFixed(1)}" y2="${height - padB}" stroke="${vLine.color}" stroke-width="1.3" stroke-dasharray="4 3"/>
-        <text x="${lx.toFixed(1)}" y="${padT + 14}" text-anchor="${anchor}" font-family="Arial, Helvetica, sans-serif" font-size="9.5" font-weight="600" fill="${vLine.color}">${escapeHtml(vLine.label)}</text>
+        <line x1="${vx.toFixed(1)}" y1="${padT}" x2="${vx.toFixed(1)}" y2="${height - padB}" stroke="${vLine.color}" stroke-width="1.4" stroke-dasharray="4 3"/>
+        <text x="${lx.toFixed(1)}" y="${padT + vyOffset}" text-anchor="${anchor}" font-family="Arial, Helvetica, sans-serif" font-size="9.5" font-weight="600" fill="${vLine.color}" stroke="${pal.canvas}" stroke-width="3" paint-order="stroke">${escapeHtml(vLine.label)}</text>
       `;
     }
 
@@ -819,16 +827,52 @@
       const y2Ticks = svgTicks(secondary.yMin, secondary.yMax, 5).filter((t) => t >= secondary.yMin && t <= secondary.yMax);
       secondaryAxis = y2Ticks.map((t) => `<text x="${width - padR + 8}" y="${(mapY2(t) + 3.5).toFixed(1)}" text-anchor="start" font-family="Arial, Helvetica, sans-serif" font-size="10" fill="${secondary.color}">${secondary.format(t)}</text>`).join('');
       const path2 = secondary.points.map((p, i) => `${i === 0 ? 'M' : 'L'}${mapX(p.x).toFixed(1)},${mapY2(p.y).toFixed(1)}`).join(' ');
-      secondaryAxis += `<path d="${path2}" fill="none" stroke="${secondary.color}" stroke-width="2" stroke-dasharray="5 3"/>`;
+      secondaryAxis += `<path d="${path2}" fill="none" stroke="${secondary.color}" stroke-width="${secondary.width || 1.7}" stroke-dasharray="${secondary.dash || '2 3'}" opacity="${secondary.opacity ?? 0.85}"/>`;
       secondaryAxis += `<text transform="translate(${width - 12},${padT + plotH / 2}) rotate(90)" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="10.5" fill="${secondary.color}">${escapeHtml(secondary.label)}</text>`;
     }
 
     const paths = series.map((s) => {
       const d = s.points.map((p, i) => `${i === 0 ? 'M' : 'L'}${mapX(p.x).toFixed(1)},${mapY(p.y).toFixed(1)}`).join(' ');
-      return `<path d="${d}" fill="none" stroke="${s.color}" stroke-width="${s.width || 2.2}" ${s.dash ? `stroke-dasharray="${s.dash}"` : ''} stroke-linecap="round" stroke-linejoin="round"/>`;
+      return `<path d="${d}" fill="none" stroke="${s.color}" stroke-width="${s.width || 2.2}" ${s.dash ? `stroke-dasharray="${s.dash}"` : ''} ${s.opacity !== undefined ? `stroke-opacity="${s.opacity}"` : ''} stroke-linecap="round" stroke-linejoin="round"/>`;
     }).join('');
 
-    const dots = scatter.map((p) => `<circle cx="${mapX(p.x).toFixed(1)}" cy="${mapY(p.y).toFixed(1)}" r="4.5" fill="${p.color || '#1b7a54'}" stroke="#fff" stroke-width="1.5"/>`).join('');
+    const labelCandidates = series
+      .filter((s) => s.endLabel && s.points && s.points.length)
+      .map((s) => {
+        const lastP = s.points[s.points.length - 1];
+        return {
+          text: s.endLabel,
+          color: s.color,
+          x: Math.min(width - padR - 4, mapX(lastP.x) - 3),
+          y: Math.max(padT + 11, Math.min(height - padB - 8, mapY(lastP.y))),
+        };
+      })
+      .sort((a, b) => a.y - b.y);
+    for (let i = 1; i < labelCandidates.length; i++) {
+      if (labelCandidates[i].y - labelCandidates[i - 1].y < 13) {
+        labelCandidates[i].y = labelCandidates[i - 1].y + 13;
+      }
+    }
+    for (let i = labelCandidates.length - 2; i >= 0; i--) {
+      if (labelCandidates[i + 1].y > height - padB - 6) {
+        labelCandidates[i + 1].y = height - padB - 6;
+      }
+      if (labelCandidates[i + 1].y - labelCandidates[i].y < 13) {
+        labelCandidates[i].y = labelCandidates[i + 1].y - 13;
+      }
+    }
+    const endLabelsSvg = labelCandidates.map((lb) => `
+      <text x="${lb.x.toFixed(1)}" y="${(lb.y - 3).toFixed(1)}" text-anchor="end" font-family="Arial, Helvetica, sans-serif" font-size="9.5" font-weight="600" fill="${lb.color}" stroke="${pal.canvas}" stroke-width="3" paint-order="stroke">${escapeHtml(lb.text)}</text>
+    `).join('');
+
+    const dots = scatter.map((p) => {
+      const r = p.r ?? 4.5;
+      const fill = p.fill !== undefined ? p.fill : (p.color || '#1b7a54');
+      const stroke = p.stroke !== undefined ? p.stroke : '#fff';
+      const sw = p.strokeWidth ?? 1.5;
+      const op = p.opacity ?? 1;
+      return `<circle cx="${mapX(p.x).toFixed(1)}" cy="${mapY(p.y).toFixed(1)}" r="${r}" fill="${fill}" stroke="${stroke}" stroke-width="${sw}" opacity="${op}"/>`;
+    }).join('');
 
     let markSvg = '';
     if (marker) {
@@ -852,9 +896,11 @@
         ${grid}
         ${hLineSvg}
         ${vLineSvg}
+        ${scatterBehind ? dots : ''}
         ${paths}
         ${secondaryAxis}
-        ${dots}
+        ${scatterBehind ? '' : dots}
+        ${endLabelsSvg}
         ${markSvg}
         <g class="chart-hover" pointer-events="none"></g>
         <text x="${padL + plotW / 2}" y="${height - 8}" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="10.5" fill="${pal.axis}">${escapeHtml(xLabel)}</text>
@@ -1841,6 +1887,65 @@
     }
   }
 
+  function evalManualDcaFit(history, tStartYr, model, d) {
+    if (!Array.isArray(history) || history.length < 4) return null;
+    const fitPts = history.filter((pt) => pt.tYr + 1e-9 >= tStartYr && pt.rate > 0);
+    if (fitPts.length < 2) return null;
+
+    const qi = Number(d.qi);
+    if (!Number.isFinite(qi) || qi <= 0) return null;
+    const di = Math.max(1e-6, (Number(d.diPct) || 0) / 100);
+    const b = Math.max(0, Number(d.b) || 0);
+    const dMin = Math.max(0, (Number(d.dMinPct) || 0) / 100);
+    const d1Day = Math.max(1e-6, Number(d.d1Day ?? 0.035));
+    const pleN = Math.max(0.01, Number(d.pleN ?? 0.35));
+    const dInfDay = Math.max(0, Number(d.dInfDay ?? 0.00015));
+    const duongA = Math.max(1e-6, Number(d.duongA ?? 1.10));
+    const duongM = Math.max(1.001, Number(d.duongM ?? 1.14));
+
+    const useMod = model === 'arps' && b > 0 && dMin > 0 && dMin < di;
+    const tSwitch = useMod ? (di / dMin - 1.0) / (b * di) : null;
+    const qSwitch = useMod ? qi * ((1.0 + b * di * tSwitch) ** (-1.0 / b)) : null;
+
+    const qVals = fitPts.map((pt) => pt.rate);
+    const meanQ = qVals.reduce((s, v) => s + v, 0) / qVals.length;
+    let ssTot = 0, ssRes = 0, mapeSum = 0;
+
+    for (let i = 0; i < fitPts.length; i++) {
+      const t = Math.max(0, fitPts[i].tYr - tStartYr);
+      const qObs = fitPts[i].rate;
+      let qPred;
+      if (model === 'ple') {
+        const tau = 1.0 + t * 365.0;
+        const exponent = dInfDay * tau + (d1Day / pleN) * (tau ** pleN);
+        qPred = qi * Math.exp(-Math.min(exponent, 700));
+      } else if (model === 'duong') {
+        const tau = 1.0 + t * 365.0;
+        const expArg = (duongA / (1.0 - duongM)) * ((tau ** (1.0 - duongM)) - 1.0);
+        qPred = qi * (tau ** (-duongM)) * Math.exp(Math.min(expArg, 700));
+      } else if (useMod && t >= tSwitch) {
+        qPred = qSwitch * Math.exp(-dMin * (t - tSwitch));
+      } else if (b <= 1e-9) {
+        qPred = qi * Math.exp(-di * t);
+      } else {
+        qPred = qi * ((1.0 + b * di * t) ** (-1.0 / b));
+      }
+      if (!Number.isFinite(qPred)) return null;
+      const err = qObs - qPred;
+      ssRes += err * err;
+      ssTot += (qObs - meanQ) * (qObs - meanQ);
+      mapeSum += Math.abs(err) / qObs;
+    }
+
+    const n = fitPts.length;
+    return {
+      n,
+      r2: ssTot > 0 ? 1.0 - ssRes / ssTot : 1.0,
+      rmse: Math.sqrt(ssRes / n),
+      mapePct: (mapeSum / n) * 100.0,
+    };
+  }
+
   function renderDca(ws) {
     const d = state.dca, isOil = d.fluid === 'oil';
     const model = d.model || 'arps';
@@ -1851,6 +1956,8 @@
     const duongM = d.duongM ?? 1.14;
     const fitFromPeak = d.fitFromPeak !== false;
     const overlayFits = d.overlayFits !== false;
+    const showCum = d.showCum !== false;
+    const visibleFits = d.visibleFits || (d.visibleFits = { arps_exp: true, arps_hyp: true, ple: true, duong: true });
     const hasHistory = Array.isArray(d.history) && d.history.length >= 4;
 
     const rateFn = isOil ? toDisp.oilRate : toDisp.gasRate;
@@ -1859,9 +1966,19 @@
     const cumFn = isOil ? (v) => toDisp.oilVolMM(v / 1e6) : (v) => toDisp.gasVolBcf(v / 1e6);
     const cUnit = isOil ? unitLabel.oilVolMM() : unitLabel.gasVolBcf();
 
-    const fitColors = { arps_exp: '#6b7280', arps_hyp: '#9c5319', ple: '#1d5a6d', duong: '#25694b' };
+    const MODEL_STYLE = {
+      arps_exp: { shortLabel: 'Exp', color: '#64748b', dash: '3 3' },
+      arps_hyp: { shortLabel: 'Mod Hyp', color: '#c2410c', dash: '8 3' },
+      ple: { shortLabel: 'PLE', color: '#0284c7', dash: '5 4' },
+      duong: { shortLabel: 'Duong', color: '#15803d', dash: '9 3 2 3' },
+    };
+    const activeKey = model === 'ple' ? 'ple' : model === 'duong' ? 'duong' : (d.b === 0 ? 'arps_exp' : 'arps_hyp');
+    const activeStyle = MODEL_STYLE[activeKey] || MODEL_STYLE.arps_hyp;
 
     let resultsHtml = '';
+    let tStartForEval = 0;
+    let liveFit = null;
+
     try {
       let fitRes = null;
       if (hasHistory) {
@@ -1876,16 +1993,21 @@
       }
 
       const tStartYr = fitRes ? fitRes.tStartYr : 0;
+      tStartForEval = tStartYr;
       const prePeakCum = fitRes ? fitRes.prePeakCum : 0;
       const horizonRel = fitRes ? Math.max(d.tMaxYr - tStartYr, fitRes.tEndYr - tStartYr + 1, 1) : d.tMaxYr;
 
+      if (hasHistory) {
+        liveFit = evalManualDcaFit(d.history, tStartYr, model, d);
+      }
+
       let r;
       if (model === 'ple') {
-        r = C.pleDeclineAnalysis({ qi: d.qi, d1Day, n: pleN, dInfDay, qEcon: d.qEcon, tMaxYr: horizonRel, steps: 48 });
+        r = C.pleDeclineAnalysis({ qi: d.qi, d1Day, n: pleN, dInfDay, qEcon: d.qEcon, tMaxYr: horizonRel, steps: 96 });
       } else if (model === 'duong') {
-        r = C.duongDeclineAnalysis({ q1: d.qi, aDay: duongA, m: duongM, qEcon: d.qEcon, tMaxYr: horizonRel, steps: 48 });
+        r = C.duongDeclineAnalysis({ q1: d.qi, aDay: duongA, m: duongM, qEcon: d.qEcon, tMaxYr: horizonRel, steps: 96 });
       } else {
-        r = C.arpsDeclineAnalysis({ qi: d.qi, diAnnual: d.diPct / 100, b: d.b, qEcon: d.qEcon, tMaxYr: horizonRel, dMinAnnual: d.dMinPct / 100, steps: 48 });
+        r = C.arpsDeclineAnalysis({ qi: d.qi, diAnnual: d.diPct / 100, b: d.b, qEcon: d.qEcon, tMaxYr: horizonRel, dMinAnnual: d.dMinPct / 100, steps: 96 });
       }
 
       const activePtsAbs = r.points.map((p) => ({
@@ -1898,37 +2020,47 @@
       const absTEl = r.timeToEconLimitYr !== null ? tStartYr + r.timeToEconLimitYr : null;
       const endCum = activePtsAbs[activePtsAbs.length - 1].cum;
 
-      const series = [
-        {
-          name: `${r.regime} Forecast`,
-          points: activePtsAbs.map((p) => ({ x: p.x, y: p.y })),
-          color: isOil ? '#b2630e' : '#1b7a54',
-          width: 2.6,
-        },
-      ];
-      const legendItems = [{ label: `${r.regime} (Active)`, color: isOil ? '#b2630e' : '#1b7a54' }];
+      const series = [];
+      const toggleChips = [];
 
       if (fitRes && overlayFits) {
         for (const cand of fitRes.models) {
-          if (cand.key === d.activeFitKey || !cand.pointsRel || !cand.pointsRel.length) continue;
-          series.push({
-            name: cand.label,
-            points: cand.pointsRel.map((p) => ({ x: tStartYr + p.tYr, y: rateFn(p.rate) })),
-            color: fitColors[cand.key] || '#6b7280',
-            width: 1.5,
-            dash: '5 3',
-          });
-          legendItems.push({ label: cand.label, color: fitColors[cand.key] || '#6b7280' });
+          if (cand.key === activeKey || !cand.pointsRel || !cand.pointsRel.length) continue;
+          const st = MODEL_STYLE[cand.key] || { shortLabel: cand.label, color: '#6b7280', dash: '5 3' };
+          const isShown = visibleFits[cand.key] !== false;
+          toggleChips.push({ key: cand.key, label: cand.label, color: st.color, dash: st.dash, isShown, r2: cand.metrics.r2Rate });
+          if (isShown) {
+            series.push({
+              name: cand.label,
+              points: cand.pointsRel.map((p) => ({ x: tStartYr + p.tYr, y: rateFn(p.rate) })),
+              color: st.color,
+              width: 1.65,
+              dash: st.dash,
+              opacity: 0.78,
+              endLabel: st.shortLabel,
+            });
+          }
         }
       }
 
+      // Draw Active model last (solid, bold, on top)
+      series.push({
+        name: `${r.regime} (Active)`,
+        points: activePtsAbs.map((p) => ({ x: p.x, y: p.y })),
+        color: activeStyle.color,
+        width: 2.8,
+        opacity: 1.0,
+        endLabel: `${activeStyle.shortLabel}*`,
+      });
+
       const pal = svgPalette();
       const scatterPts = fitRes
-        ? d.history.map((pt) => ({
-            x: pt.tYr,
-            y: rateFn(pt.rate),
-            color: pt.tYr + 1e-9 >= fitRes.tStartYr ? pal.ink : '#9aa4ad',
-          }))
+        ? d.history.map((pt) => {
+            const isFitPt = pt.tYr + 1e-9 >= fitRes.tStartYr;
+            return isFitPt
+              ? { x: pt.tYr, y: rateFn(pt.rate), r: 2.6, fill: 'none', stroke: pal.ink, strokeWidth: 1.5, opacity: 0.85 }
+              : { x: pt.tYr, y: rateFn(pt.rate), r: 2.0, fill: '#94a3b8', stroke: 'none', opacity: 0.45 };
+          })
         : [];
 
       const maxHistRate = fitRes ? Math.max(...d.history.map((p) => rateFn(p.rate))) : 0;
@@ -1939,16 +2071,21 @@
       const chart = renderLineChart({
         series,
         scatter: scatterPts,
-        hLines: [{ y: rateFn(d.qEcon), color: '#b42318', label: `Econ. Limit ${fmt(rateFn(d.qEcon), 0)}` }],
-        vLine: fitRes ? { x: fitRes.tEndYr, color: '#6b7280', label: `Hist End (${fmt(fitRes.tEndYr, 2)} yr)` } : null,
-        secondary: {
+        scatterBehind: true,
+        hLines: [{ y: rateFn(d.qEcon), color: '#b42318', align: 'left', label: `Econ. Limit ${fmt(rateFn(d.qEcon), 0)}` }],
+        vBand: fitRes ? { x1: 0, x2: fitRes.tEndYr, color: '#64748b', opacity: 0.06, textColor: '#475569', label: 'HISTORY' } : null,
+        vLine: fitRes ? { x: fitRes.tEndYr, color: '#475569', label: 'Forecast →' } : null,
+        secondary: showCum ? {
           points: activePtsAbs.map((p) => ({ x: p.x, y: cumFn(p.cum) })),
           yMin: 0,
           yMax: Math.max(cumFn(endCum) * 1.1, 0.01),
-          color: '#0b5d6b',
+          color: '#7c3aed',
+          width: 1.6,
+          dash: '2 3',
+          opacity: 0.82,
           label: `Cumulative (${cUnit})`,
           format: (v) => fmt(v, v < 10 ? 2 : 1),
-        },
+        } : null,
         xLabel: 'Time (years)',
         yLabel: `Rate (${rUnit})`,
         xMin: 0,
@@ -1978,6 +2115,25 @@
         ? `<div class="kpi-card"><div class="kpi-label">Remaining Reserves</div><div class="kpi-value">${remainingRes !== null ? fmt(cumFn(remainingRes), 2) : '—'}</div><div class="kpi-unit">${cUnit} · Hist Cum: ${fmt(cumFn(fitRes.histCumTotal), 2)}</div></div>`
         : `<div class="kpi-card"><div class="kpi-label">Time to Econ. Limit</div><div class="kpi-value">${absTEl !== null ? fmt(absTEl, 1) : '—'}</div><div class="kpi-unit">years</div></div>`;
 
+      const legendBarHtml = fitRes ? `
+        <div class="chart-legend">
+          <span class="legend-toggle is-active" title="Currently active tuned forecast"><span class="legend-swatch" style="background:${activeStyle.color};"></span><b>${escapeHtml(r.regime)}</b> (Active)</span>
+          ${toggleChips.map((c) => `
+            <button class="legend-toggle ${c.isShown ? 'is-active' : 'is-hidden'}" data-dca-vis="${c.key}" type="button" title="Toggle ${escapeHtml(c.label)} overlay">
+              <span class="legend-swatch" style="background:transparent;border-top:2px dashed ${c.color};height:0;"></span>
+              ${escapeHtml(c.label)} <span style="opacity:0.75;">(${c.r2.toFixed(3)})</span>
+            </button>
+          `).join('')}
+          <span class="legend-item"><span class="legend-swatch" style="width:9px;height:9px;border-radius:50%;background:transparent;border:1.8px solid ${pal.ink};"></span>History</span>
+          ${showCum ? `<span class="legend-item"><span class="legend-swatch" style="background:transparent;border-top:2px dotted #7c3aed;height:0;"></span>Cumulative</span>` : ''}
+        </div>
+      ` : `
+        <div class="chart-legend">
+          <span class="legend-toggle is-active"><span class="legend-swatch" style="background:${activeStyle.color};"></span>${escapeHtml(r.regime)}</span>
+          ${showCum ? `<span class="legend-item"><span class="legend-swatch" style="background:transparent;border-top:2px dotted #7c3aed;height:0;"></span>Cumulative (${cUnit})</span>` : ''}
+        </div>
+      `;
+
       const fitTableHtml = fitRes ? `
         <div class="panel">
           <div class="panel-header">
@@ -1989,10 +2145,11 @@
               <thead><tr><th>Model</th><th>R²</th><th>RMSE (${rUnit})</th><th>MAPE</th><th>AICc</th><th>EUR (${cUnit})</th><th>Rem (${cUnit})</th><th></th></tr></thead>
               <tbody>
                 ${fitRes.models.map((m) => {
+                  const st = MODEL_STYLE[m.key] || { color: '#6b7280' };
                   const isApplied = d.activeFitKey === m.key;
                   return `<tr style="${isApplied ? 'font-weight:600;background:rgba(29,90,109,0.06);' : ''}">
                     <td>
-                      <span class="legend-swatch" style="display:inline-block;vertical-align:middle;margin-right:6px;background:${fitColors[m.key] || '#6b7280'};"></span>
+                      <span class="legend-swatch" style="display:inline-block;vertical-align:middle;margin-right:6px;background:${st.color};"></span>
                       ${escapeHtml(m.label)}
                       ${m.recommended ? '<span class="inline-badge gas" style="margin-left:6px;font-size:10px;padding:1px 5px;">Best Fit</span>' : ''}
                     </td>
@@ -2020,10 +2177,17 @@
           <div class="kpi-card"><div class="kpi-label">${fmt(maxX, 0)}-Yr Cumulative</div><div class="kpi-value">${fmt(cumFn(endCum), 2)}</div><div class="kpi-unit">${cUnit}${subNote}</div></div>
         </div>
         <div class="panel">
-          <div class="panel-header"><h2 class="panel-title">Rate &amp; Cumulative Forecast (${escapeHtml(r.regime)})</h2><div class="btn-row"><button class="btn btn-sm" id="btn-dca-log" type="button">${d.logScale ? 'Linear Rate' : 'Log Rate'}</button><button class="btn btn-sm" id="btn-dca-csv" type="button">Export CSV</button></div></div>
+          <div class="panel-header">
+            <h2 class="panel-title">History Match &amp; Production Forecast (${escapeHtml(r.regime)})</h2>
+            <div class="btn-row">
+              <button class="btn btn-sm ${showCum ? 'active' : ''}" id="btn-dca-cum" type="button">${showCum ? 'Hide Cumulative' : 'Show Cumulative'}</button>
+              <button class="btn btn-sm" id="btn-dca-log" type="button">${d.logScale ? 'Linear Rate' : 'Log Rate'}</button>
+              <button class="btn btn-sm" id="btn-dca-csv" type="button">Export CSV</button>
+            </div>
+          </div>
           <div class="panel-body">
             <div class="chart-wrap">${chart}</div>
-            ${fitRes ? `<div class="chart-legend">${legendItems.map((it) => `<span class="legend-item"><span class="legend-swatch" style="background:${it.color};"></span>${escapeHtml(it.label)}</span>`).join('')}<span class="legend-item"><span class="legend-swatch" style="border-radius:50%;background:${pal.ink};"></span>History (Fit)</span></div>` : ''}
+            ${legendBarHtml}
           </div>
         </div>
         ${fitTableHtml}
@@ -2035,21 +2199,51 @@
       ws._dcaResult = null;
     }
 
-    const modelFields = model === 'ple' ? `
+    const step2Fields = model === 'ple' ? `
       ${fieldHtml('d-qi', 'Initial Rate (qi)', fmtInput(rateFn(d.qi)), rUnit)}
-      ${fieldHtml('d-d1', 'Day-1 Decline (D1)', d1Day, '1/day')}
-      ${fieldHtml('d-plen', 'Time Exponent (n)', pleN, '0.05 – 1.0')}
+      <div class="field full">
+        <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;"><label for="d-d1">Day-1 Decline (D1)</label><span class="field-unit" style="font-size:11px;color:var(--text-muted);">1/day</span></div>
+        <div class="input-wrap"><input id="d-d1" type="number" step="any" value="${escapeHtml(d1Day)}" /></div>
+        <input id="d-d1-range" class="tune-slider" type="range" min="0.001" max="0.25" step="0.001" value="${Math.min(0.25, Math.max(0.001, d1Day))}" />
+      </div>
+      <div class="field full">
+        <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;"><label for="d-plen">Time Exponent (n)</label><span class="field-unit" style="font-size:11px;color:var(--text-muted);">0.05 – 1.0</span></div>
+        <div class="input-wrap"><input id="d-plen" type="number" step="any" value="${escapeHtml(pleN)}" /></div>
+        <input id="d-plen-range" class="tune-slider" type="range" min="0.05" max="1.0" step="0.01" value="${Math.min(1.0, Math.max(0.05, pleN))}" />
+      </div>
       ${fieldHtml('d-dinf', 'Terminal Decline (D∞)', dInfDay, '1/day')}
     ` : model === 'duong' ? `
       ${fieldHtml('d-qi', 'Day-1 Rate (q1)', fmtInput(rateFn(d.qi)), rUnit)}
-      ${fieldHtml('d-da', 'Intercept (a)', duongA, '1/day')}
-      ${fieldHtml('d-dm', 'Slope Exponent (m)', duongM, '> 1.0')}
+      <div class="field full">
+        <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;"><label for="d-da">Intercept (a)</label><span class="field-unit" style="font-size:11px;color:var(--text-muted);">1/day</span></div>
+        <div class="input-wrap"><input id="d-da" type="number" step="any" value="${escapeHtml(duongA)}" /></div>
+        <input id="d-da-range" class="tune-slider" type="range" min="0.05" max="2.5" step="0.01" value="${Math.min(2.5, Math.max(0.05, duongA))}" />
+      </div>
+      <div class="field full">
+        <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;"><label for="d-dm">Slope Exponent (m)</label><span class="field-unit" style="font-size:11px;color:var(--text-muted);">&gt; 1.0</span></div>
+        <div class="input-wrap"><input id="d-dm" type="number" step="any" value="${escapeHtml(duongM)}" /></div>
+        <input id="d-dm-range" class="tune-slider" type="range" min="1.01" max="2.2" step="0.01" value="${Math.min(2.2, Math.max(1.01, duongM))}" />
+      </div>
     ` : `
       ${fieldHtml('d-qi', 'Initial Rate (qi)', fmtInput(rateFn(d.qi)), rUnit)}
-      ${fieldHtml('d-di', 'Initial Decline (Di)', d.diPct, '%/yr nom.')}
-      ${fieldHtml('d-b', 'Hyperbolic Exp. (b)', d.b, '0 – 2')}
-      ${fieldHtml('d-dmin', 'Terminal Decline', d.dMinPct, '%/yr')}
+      <div class="field full">
+        <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;"><label for="d-di">Initial Decline (Di)</label><span class="field-unit" style="font-size:11px;color:var(--text-muted);">%/yr nom.</span></div>
+        <div class="input-wrap"><input id="d-di" type="number" step="any" value="${escapeHtml(d.diPct)}" /></div>
+        <input id="d-di-range" class="tune-slider" type="range" min="1" max="200" step="0.5" value="${Math.min(200, Math.max(1, d.diPct))}" />
+      </div>
+      <div class="field full">
+        <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;"><label for="d-b">Hyperbolic Exp. (b)</label><span class="field-unit" style="font-size:11px;color:var(--text-muted);">0 – 2</span></div>
+        <div class="input-wrap"><input id="d-b" type="number" step="any" value="${escapeHtml(d.b)}" /></div>
+        <input id="d-b-range" class="tune-slider" type="range" min="0" max="2" step="0.01" value="${Math.min(2, Math.max(0, d.b))}" />
+      </div>
     `;
+
+    const liveFitPillHtml = liveFit ? `
+      <div id="dca-fit-pill" class="fit-pill">
+        <span>Current Fit (n=${liveFit.n})</span>
+        <span><b>R²</b> ${liveFit.r2.toFixed(4)} &middot; <b>RMSE</b> ${fmt(rateFn(liveFit.rmse), 1)} ${escapeHtml(rUnit)} &middot; <b>MAPE</b> ${liveFit.mapePct.toFixed(1)}%</span>
+      </div>
+    ` : '';
 
     const sheetOptionsHtml = (d.sheetNames && d.sheetNames.length > 1)
       ? `<div class="field full"><label for="dca-sheet">Worksheet Tab</label><select id="dca-sheet">${d.sheetNames.map((nm, idx) => `<option value="${idx}" ${idx === (d.sheetIndex || 0) ? 'selected' : ''}>${escapeHtml(nm)}</option>`).join('')}</select></div>`
@@ -2058,26 +2252,14 @@
     ws.innerHTML = `
       <div class="workbench">
         <div class="panel">
-          <div class="panel-header"><h2 class="panel-title">Decline Parameters</h2>${presetSelectHtml('dca')}</div>
+          <div class="panel-header"><h2 class="panel-title">Decline Workflow</h2>${presetSelectHtml('dca')}</div>
           <div class="panel-body">
             <div class="seg-control">
               <button class="seg-btn ${isOil ? 'active' : ''}" data-dca-fluid="oil" type="button">Oil Well</button>
               <button class="seg-btn ${!isOil ? 'active' : ''}" data-dca-fluid="gas" type="button">Gas Well</button>
             </div>
             <div class="form-grid">
-              <div class="field full">
-                <label for="d-model">Decline Model</label>
-                <select id="d-model">
-                  <option value="arps" ${model === 'arps' ? 'selected' : ''}>Arps (Exp / Hyp / Mod Hyp)</option>
-                  <option value="ple" ${model === 'ple' ? 'selected' : ''}>Power Law Exponential — PLE (Ilk et al.)</option>
-                  <option value="duong" ${model === 'duong' ? 'selected' : ''}>Duong (2011 Fracture Flow)</option>
-                </select>
-              </div>
-              ${modelFields}
-              ${fieldHtml('d-qel', 'Economic Limit', fmtInput(rateFn(d.qEcon)), rUnit)}
-              ${fieldHtml('d-tmax', 'Forecast Horizon', d.tMaxYr, 'years')}
-
-              <div class="divider-label">Production History Import &amp; Fit</div>
+              <div class="workflow-step"><span class="workflow-num">1</span><span>Upload Production History</span></div>
               <div class="field full">
                 <div id="dca-drop" class="dropzone" tabindex="0">
                   <div class="dropzone-title">Drop Excel (.xlsx / .xls) or CSV history</div>
@@ -2089,13 +2271,35 @@
               <div class="field full" style="display:flex;flex-direction:row;gap:6px;flex-wrap:wrap;">
                 <button class="btn btn-sm" id="btn-dca-demo" type="button">Load Demo History</button>
                 <button class="btn btn-sm" id="btn-dca-tpl-xlsx" type="button">Template (.xlsx)</button>
-                ${hasHistory ? '<button class="btn btn-sm" id="btn-dca-clear" type="button">Clear History</button>' : ''}
+                ${hasHistory ? '<button class="btn btn-sm" id="btn-dca-clear" type="button">Clear</button>' : ''}
               </div>
               ${d.uploadStatus ? `<div class="field full"><div class="notice ${d.uploadStatus.startsWith('Error') ? 'error' : 'info'}" style="margin:0;font-size:11.5px;">${escapeHtml(d.uploadStatus)}</div></div>` : ''}
               ${hasHistory ? `
                 <div class="field full"><label style="display:flex;align-items:center;justify-content:flex-start;gap:8px;cursor:pointer;text-transform:none;letter-spacing:0;font-size:12.5px;"><input type="checkbox" id="dca-from-peak" ${fitFromPeak ? 'checked' : ''} style="width:auto;flex:0 0 auto;margin:0;" /> Start decline fit at peak rate</label></div>
-                <div class="field full"><label style="display:flex;align-items:center;justify-content:flex-start;gap:8px;cursor:pointer;text-transform:none;letter-spacing:0;font-size:12.5px;"><input type="checkbox" id="dca-overlay-fits" ${overlayFits ? 'checked' : ''} style="width:auto;flex:0 0 auto;margin:0;" /> Overlay all 4 fitted models on plot</label></div>
               ` : ''}
+
+              <div class="workflow-step"><span class="workflow-num">2</span><span>Match Model &amp; Tune Parameters</span></div>
+              <div class="field full">
+                <label for="d-model">Decline Model</label>
+                <select id="d-model">
+                  <option value="arps" ${model === 'arps' ? 'selected' : ''}>Arps (Exp / Hyp / Mod Hyp)</option>
+                  <option value="ple" ${model === 'ple' ? 'selected' : ''}>Power Law Exponential — PLE (Ilk et al.)</option>
+                  <option value="duong" ${model === 'duong' ? 'selected' : ''}>Duong (2011 Fracture Flow)</option>
+                </select>
+              </div>
+              ${hasHistory ? `
+                <div class="field full" style="display:flex;flex-direction:row;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+                  <button class="btn btn-sm btn-primary" id="btn-dca-autofit" type="button">Auto-Fit Best Model</button>
+                  <label style="display:flex;align-items:center;gap:6px;cursor:pointer;text-transform:none;letter-spacing:0;font-size:12px;"><input type="checkbox" id="dca-overlay-fits" ${overlayFits ? 'checked' : ''} style="width:auto;flex:0 0 auto;margin:0;" /> Compare models</label>
+                </div>
+              ` : ''}
+              ${liveFitPillHtml}
+              ${step2Fields}
+
+              <div class="workflow-step"><span class="workflow-num">3</span><span>Predict Future Performance</span></div>
+              ${fieldHtml('d-qel', 'Economic Limit', fmtInput(rateFn(d.qEcon)), rUnit)}
+              ${fieldHtml('d-tmax', 'Forecast Horizon', d.tMaxYr, 'years')}
+              ${model === 'arps' ? fieldHtml('d-dmin', 'Terminal Decline', d.dMinPct, '%/yr') : ''}
             </div>
           </div>
         </div>
@@ -2202,10 +2406,20 @@
       else render();
     });
 
+    document.getElementById('btn-dca-autofit')?.addEventListener('click', () => {
+      if (hasHistory) runFitAndSelectBest('Auto-fit best model');
+    });
+
     document.getElementById('dca-overlay-fits')?.addEventListener('change', (e) => {
       d.overlayFits = e.target.checked;
       render();
     });
+
+    ws.querySelectorAll('[data-dca-vis]').forEach((btn) => btn.addEventListener('click', () => {
+      const k = btn.dataset.dcaVis;
+      visibleFits[k] = visibleFits[k] === false;
+      render();
+    }));
 
     ws.querySelectorAll('[data-dca-apply]').forEach((btn) => btn.addEventListener('click', () => {
       const cand = ws._dcaResult?.fitRes?.models?.find((m) => m.key === btn.dataset.dcaApply);
@@ -2235,6 +2449,34 @@
     bindNum('d-dm', (x) => { d.duongM = x; clearFitKey(); });
     bindNum('d-qel', (x) => { d.qEcon = rateInvFn(x); });
     bindNum('d-tmax', (x) => { d.tMaxYr = x; });
+
+    const bindSlider = (rangeId, numId, setter) => {
+      const rEl = document.getElementById(rangeId);
+      const nEl = document.getElementById(numId);
+      if (!rEl || !nEl) return;
+      rEl.addEventListener('input', () => {
+        const v = Number(rEl.value);
+        nEl.value = rEl.value;
+        setter(v);
+        clearFitKey();
+        const pill = document.getElementById('dca-fit-pill');
+        if (pill && hasHistory) {
+          const lm = evalManualDcaFit(d.history, tStartForEval, model, d);
+          if (lm) {
+            pill.innerHTML = `<span>Current Fit (n=${lm.n})</span><span><b>R²</b> ${lm.r2.toFixed(4)} &middot; <b>RMSE</b> ${fmt(rateFn(lm.rmse), 1)} ${escapeHtml(rUnit)} &middot; <b>MAPE</b> ${lm.mapePct.toFixed(1)}%</span>`;
+          }
+        }
+      });
+      rEl.addEventListener('change', () => { render(); });
+    };
+    bindSlider('d-di-range', 'd-di', (v) => { d.diPct = v; });
+    bindSlider('d-b-range', 'd-b', (v) => { d.b = v; });
+    bindSlider('d-d1-range', 'd-d1', (v) => { d.d1Day = v; });
+    bindSlider('d-plen-range', 'd-plen', (v) => { d.pleN = v; });
+    bindSlider('d-da-range', 'd-da', (v) => { d.duongA = v; });
+    bindSlider('d-dm-range', 'd-dm', (v) => { d.duongM = v; });
+
+    document.getElementById('btn-dca-cum')?.addEventListener('click', () => { d.showCum = !(d.showCum !== false); render(); });
     document.getElementById('btn-dca-log')?.addEventListener('click', () => { d.logScale = !d.logScale; render(); });
     document.getElementById('btn-dca-csv')?.addEventListener('click', () => {
       if (!ws._dcaResult) return;
