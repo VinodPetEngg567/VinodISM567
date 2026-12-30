@@ -67,7 +67,7 @@
       {
         title: 'History Matching & AICc Model Selection',
         math: 'AICc = N·ln(SSE_ln / N) + 2k + 2k(k + 1) / (N − k − 1)   |   EUR = Np_hist,pre + EUR_model   |   Rem = EUR − Np_hist',
-        ref: 'Ranks 2-param Arps Exp, 3-param Arps Hyp/ModHyp, 4-param PLE, and 3-param Duong by bias-corrected AICc on log-rate residuals while tracking Remaining Reserves.',
+        ref: 'Ranks 2-param Arps Exp (b=0), 3-param Arps Hyp/ModHyp, 2-param Arps Harmonic (b=1), 4-param PLE, and 3-param Duong by bias-corrected AICc while tracking Remaining Reserves.',
       },
     ],
     wellbore: [

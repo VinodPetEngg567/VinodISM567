@@ -561,7 +561,7 @@ def fit_and_compare_dca(
     candidates.append({
         "key": "arps_exp",
         "model": "arps",
-        "label": "Arps Exponential",
+        "label": "Arps Exponential (b=0)",
         "params": {"qi": qi_exp, "di_annual": di_exp, "b": 0.0, "d_min_annual": 0.0},
         "metrics": m_exp,
         "eur": (pre_peak_cum + fc_exp.eur) if (fc_exp and fc_exp.eur is not None) else None,
@@ -570,7 +570,7 @@ def fit_and_compare_dca(
         "points_rel": fc_exp.points if fc_exp else [],
     })
 
-    # 2. Arps Hyperbolic / Mod Hyp (p = 3: qi, di_annual, b)
+    # 2. Arps Hyperbolic / Mod Hyp (p = 3: qi, di_annual, b in (0, 1.85))
     def hyp_obj(di_val: float, b_val: float) -> tuple[float, float]:
         if di_val <= 1e-4 or b_val < 0.02 or b_val > 1.85:
             return 1e30, qi_exp
@@ -619,7 +619,59 @@ def fit_and_compare_dca(
         "points_rel": fc_hyp.points if fc_hyp else [],
     })
 
-    # 3. Power Law Exponential (PLE, p = 4: qi, d1_day, n, d_inf_day)
+    # 3. Arps Harmonic (b = 1.0 fixed, p = 2: qi, di_annual)
+    def harm_obj(di_val: float) -> tuple[float, float]:
+        if di_val <= 1e-4:
+            return 1e30, qi_exp
+        shifts = [math.log(1.0 + di_val * t) for t in t_fit]
+        ln_qi = sum(lq + sh for lq, sh in zip(ln_q, shifts)) / len(t_fit)
+        sse = sum((lq - (ln_qi - sh)) ** 2 for lq, sh in zip(ln_q, shifts))
+        return sse, math.exp(ln_qi)
+
+    di_harm_lo = max(1e-3, di_exp * 0.1)
+    di_harm_hi = max(20.0, di_exp * 10.0)
+    harm_ratio = (di_harm_hi / di_harm_lo) ** (1.0 / 39.0)
+    best_harm_k = 0
+    best_harm_sse = 1e30
+    for k_h in range(40):
+        di_try = di_harm_lo * (harm_ratio ** k_h)
+        sse_h, _ = harm_obj(di_try)
+        if sse_h < best_harm_sse:
+            best_harm_sse = sse_h
+            best_harm_k = k_h
+
+    h_lo = di_harm_lo if best_harm_k == 0 else di_harm_lo * (harm_ratio ** (best_harm_k - 1))
+    h_hi = di_harm_hi if best_harm_k == 39 else di_harm_lo * (harm_ratio ** (best_harm_k + 1))
+    phi_h = 0.5 * (math.sqrt(5.0) - 1.0)
+    for _ in range(45):
+        m1 = h_hi - phi_h * (h_hi - h_lo)
+        m2 = h_lo + phi_h * (h_hi - h_lo)
+        if harm_obj(m1)[0] < harm_obj(m2)[0]:
+            h_hi = m2
+        else:
+            h_lo = m1
+    di_harm = 0.5 * (h_lo + h_hi)
+    _, qi_harm = harm_obj(di_harm)
+    q_pred_harm = [_base_arps_rate(qi_harm, di_harm, 1.0, t) for t in t_fit]
+    m_harm = _fit_metrics(q_fit, q_pred_harm, num_params=2)
+    fc_harm = (
+        arps_decline_analysis(qi_harm, di_harm, b=1.0, q_econ=q_econ, t_max_yr=horizon_rel, d_min_annual=0.0, steps=48)
+        if q_econ < qi_harm
+        else None
+    )
+    candidates.append({
+        "key": "arps_harm",
+        "model": "arps",
+        "label": "Arps Harmonic (b=1)",
+        "params": {"qi": qi_harm, "di_annual": di_harm, "b": 1.0, "d_min_annual": 0.0},
+        "metrics": m_harm,
+        "eur": (pre_peak_cum + fc_harm.eur) if (fc_harm and fc_harm.eur is not None) else None,
+        "remaining": max(0.0, pre_peak_cum + fc_harm.eur - total_hist_cum) if (fc_harm and fc_harm.eur is not None) else None,
+        "time_to_econ_limit_yr": (t_start_yr + fc_harm.time_to_econ_limit_yr) if (fc_harm and fc_harm.time_to_econ_limit_yr is not None) else None,
+        "points_rel": fc_harm.points if fc_harm else [],
+    })
+
+    # 4. Power Law Exponential (PLE, p = 4: qi, d1_day, n, d_inf_day)
     taus = [t * DAYS_PER_YEAR for t in t_fit]
 
     def solve_ple_for_n(n_val: float) -> tuple[float, float, float, float, float]:

@@ -133,3 +133,19 @@ def test_fit_and_compare_dca_duong_and_ple_histories():
         fit_and_compare_dca([0.0, 0.5, 1.0], [100.0, 80.0, 60.0])
 
 
+def test_fit_and_compare_dca_recovers_harmonic_model():
+    # Pure Harmonic decline (b = 1, qi = 1000, Di = 0.55/yr) over 3 years
+    times = [k / 12.0 for k in range(37)]
+    rates = [1000.0 / (1.0 + 0.55 * t) for t in times]
+    fit = fit_and_compare_dca(times, rates, q_econ=25.0, t_max_yr=20.0, d_min_annual=0.0, fit_from_peak=False)
+    keys = {m["key"] for m in fit["models"]}
+    assert keys == {"arps_exp", "arps_hyp", "arps_harm", "ple", "duong"}
+    assert fit["recommended_key"] == "arps_harm"
+    harm = next(m for m in fit["models"] if m["key"] == "arps_harm")
+    assert harm["params"]["b"] == pytest.approx(1.0)
+    assert harm["params"]["qi"] == pytest.approx(1000.0, rel=1e-4)
+    assert harm["params"]["di_annual"] == pytest.approx(0.55, rel=1e-4)
+    assert harm["metrics"]["r2_rate"] > 0.9999
+
+
+

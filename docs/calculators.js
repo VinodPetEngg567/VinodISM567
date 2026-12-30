@@ -802,7 +802,7 @@
     const mExp = fitMetrics(qFit, qPredExp, 2);
     const fcExp = qEcon < qiExp ? arpsDeclineAnalysis({ qi: qiExp, diAnnual: diExp, b: 0, qEcon, tMaxYr: horizonRel, steps: 48 }) : null;
     candidates.push({
-      key: 'arps_exp', model: 'arps', label: 'Arps Exponential',
+      key: 'arps_exp', model: 'arps', label: 'Arps Exponential (b=0)',
       params: { qi: qiExp, diAnnual: diExp, b: 0, dMinAnnual: 0 },
       metrics: mExp,
       eur: (fcExp && fcExp.eur !== null) ? prePeakCum + fcExp.eur : null,
@@ -854,7 +854,50 @@
       pointsRel: fcHyp ? fcHyp.points : [],
     });
 
-    // 3. Power Law Exponential (PLE)
+    // 3. Arps Harmonic (b = 1.0 fixed, p = 2)
+    const harmObj = (diVal) => {
+      if (diVal <= 1e-4) return { sse: 1e30, qi: qiExp };
+      const shifts = tFit.map((t) => Math.log(1.0 + diVal * t));
+      const lnQi = shifts.reduce((acc, sh, idx) => acc + lnQ[idx] + sh, 0) / tFit.length;
+      const sse = shifts.reduce((acc, sh, idx) => acc + (lnQ[idx] - (lnQi - sh)) ** 2, 0);
+      return { sse, qi: Math.exp(lnQi) };
+    };
+    const diHarmLo = Math.max(1e-3, diExp * 0.1);
+    const diHarmHi = Math.max(20.0, diExp * 10.0);
+    const harmRatio = (diHarmHi / diHarmLo) ** (1.0 / 39.0);
+    let bestHarmK = 0, bestHarmSse = 1e30;
+    for (let kH = 0; kH < 40; kH++) {
+      const diTry = diHarmLo * (harmRatio ** kH);
+      const { sse } = harmObj(diTry);
+      if (sse < bestHarmSse) { bestHarmSse = sse; bestHarmK = kH; }
+    }
+    let hLo = bestHarmK === 0 ? diHarmLo : diHarmLo * (harmRatio ** (bestHarmK - 1));
+    let hHi = bestHarmK === 39 ? diHarmHi : diHarmLo * (harmRatio ** (bestHarmK + 1));
+    const phiH = 0.5 * (Math.sqrt(5.0) - 1.0);
+    for (let it = 0; it < 45; it++) {
+      const m1 = hHi - phiH * (hHi - hLo);
+      const m2 = hLo + phiH * (hHi - hLo);
+      if (harmObj(m1).sse < harmObj(m2).sse) hHi = m2;
+      else hLo = m1;
+    }
+    const diHarm = 0.5 * (hLo + hHi);
+    const qiHarm = harmObj(diHarm).qi;
+    const qPredHarm = tFit.map((t) => baseArpsRate(qiHarm, diHarm, 1.0, t));
+    const mHarm = fitMetrics(qFit, qPredHarm, 2);
+    const fcHarm = qEcon < qiHarm
+      ? arpsDeclineAnalysis({ qi: qiHarm, diAnnual: diHarm, b: 1.0, qEcon, tMaxYr: horizonRel, dMinAnnual: 0, steps: 48 })
+      : null;
+    candidates.push({
+      key: 'arps_harm', model: 'arps', label: 'Arps Harmonic (b=1)',
+      params: { qi: qiHarm, diAnnual: diHarm, b: 1.0, dMinAnnual: 0 },
+      metrics: mHarm,
+      eur: (fcHarm && fcHarm.eur !== null) ? prePeakCum + fcHarm.eur : null,
+      remaining: (fcHarm && fcHarm.eur !== null) ? Math.max(0, prePeakCum + fcHarm.eur - totalHistCum) : null,
+      timeToEconLimitYr: (fcHarm && fcHarm.timeToEconLimitYr !== null) ? tStartYr + fcHarm.timeToEconLimitYr : null,
+      pointsRel: fcHarm ? fcHarm.points : [],
+    });
+
+    // 4. Power Law Exponential (PLE)
     const taus = tFit.map((t) => t * U.DAYS_PER_YEAR);
     const solvePleForN = (nVal) => {
       const nf = taus.length;

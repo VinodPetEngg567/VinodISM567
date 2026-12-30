@@ -69,7 +69,7 @@
     },
 
     dca: {
-      model: 'arps', // 'arps' | 'ple' | 'duong'
+      model: 'arps_hyp', // 'arps_exp' | 'arps_hyp' | 'arps_harm' | 'ple' | 'duong'
       fluid: 'oil',
       qi: 1000,
       diPct: 38,
@@ -86,7 +86,7 @@
       showCum: true,
       fitFromPeak: true,
       overlayFits: true,
-      visibleFits: { arps_exp: true, arps_hyp: true, ple: true, duong: true },
+      visibleFits: { arps_exp: true, arps_hyp: true, arps_harm: true, ple: true, duong: true },
       history: null, // null or [{ tYr, rate }]
       uploadStatus: '',
       sheetNames: [],
@@ -170,9 +170,10 @@
       { label: 'Offshore Dry Gas', apply: () => Object.assign(state.vol, { fluid: 'gas', gasBgMode: 'ptz', areaAcres: 1600, netPayFt: 52, porosityPct: 18, swPct: 22, pressurePsia: 4100, temperatureF: 205, zFactor: 0.92, gasRfPct: 80 }) },
     ],
     dca: [
-      { label: 'Conventional Oil (Arps Exp)', apply: () => Object.assign(state.dca, { model: 'arps', fluid: 'oil', qi: 650, diPct: 22, b: 0.0, dMinPct: 0, qEcon: 20, tMaxYr: 20 }) },
-      { label: 'Tight Oil (Arps Mod Hyp)', apply: () => Object.assign(state.dca, { model: 'arps', fluid: 'oil', qi: 1200, diPct: 62, b: 1.0, dMinPct: 8, qEcon: 25, tMaxYr: 25 }) },
-      { label: 'Gas Well (Arps Hyperbolic)', apply: () => Object.assign(state.dca, { model: 'arps', fluid: 'gas', qi: 4500, diPct: 40, b: 0.65, dMinPct: 6, qEcon: 150, tMaxYr: 20 }) },
+      { label: 'Arps Exponential (b = 0)', apply: () => Object.assign(state.dca, { model: 'arps_exp', fluid: 'oil', qi: 650, diPct: 22, b: 0.0, dMinPct: 0, qEcon: 20, tMaxYr: 20 }) },
+      { label: 'Arps Hyperbolic (0 < b < 1)', apply: () => Object.assign(state.dca, { model: 'arps_hyp', fluid: 'gas', qi: 4500, diPct: 40, b: 0.65, dMinPct: 6, qEcon: 150, tMaxYr: 20 }) },
+      { label: 'Arps Harmonic (b = 1)', apply: () => Object.assign(state.dca, { model: 'arps_harm', fluid: 'oil', qi: 1100, diPct: 45, b: 1.0, dMinPct: 0, qEcon: 25, tMaxYr: 25 }) },
+      { label: 'Arps Mod. Hyperbolic (Tight Oil)', apply: () => Object.assign(state.dca, { model: 'arps_hyp', fluid: 'oil', qi: 1200, diPct: 62, b: 0.85, dMinPct: 8, qEcon: 25, tMaxYr: 25 }) },
       { label: 'Shale Oil (PLE — Ilk)', apply: () => Object.assign(state.dca, { model: 'ple', fluid: 'oil', qi: 1200, d1Day: 0.035, pleN: 0.35, dInfDay: 0.00015, qEcon: 25, tMaxYr: 20 }) },
       { label: 'Tight Gas (Duong 2011)', apply: () => Object.assign(state.dca, { model: 'duong', fluid: 'gas', qi: 5500, duongA: 1.10, duongM: 1.14, qEcon: 150, tMaxYr: 20 }) },
     ],
@@ -1869,18 +1870,30 @@
   function applyDcaCandidate(d, cand) {
     if (!cand) return;
     d.activeFitKey = cand.key;
-    d.model = cand.model;
-    if (cand.model === 'arps') {
+    if (cand.key === 'arps_exp') {
+      d.model = 'arps_exp';
+      d.qi = cand.params.qi;
+      d.diPct = Number((cand.params.diAnnual * 100).toFixed(2));
+      d.b = 0;
+    } else if (cand.key === 'arps_harm') {
+      d.model = 'arps_harm';
+      d.qi = cand.params.qi;
+      d.diPct = Number((cand.params.diAnnual * 100).toFixed(2));
+      d.b = 1.0;
+    } else if (cand.model === 'arps' || cand.key === 'arps_hyp') {
+      d.model = 'arps_hyp';
       d.qi = cand.params.qi;
       d.diPct = Number((cand.params.diAnnual * 100).toFixed(2));
       d.b = Number(cand.params.b.toFixed(3));
       if (cand.params.dMinAnnual > 0) d.dMinPct = Number((cand.params.dMinAnnual * 100).toFixed(2));
     } else if (cand.model === 'ple') {
+      d.model = 'ple';
       d.qi = cand.params.qi;
       d.d1Day = Number(cand.params.d1Day.toFixed(5));
       d.pleN = Number(cand.params.n.toFixed(3));
       d.dInfDay = Number(cand.params.dInfDay.toFixed(6));
     } else if (cand.model === 'duong') {
+      d.model = 'duong';
       d.qi = cand.params.q1;
       d.duongA = Number(cand.params.aDay.toFixed(4));
       d.duongM = Number(cand.params.m.toFixed(4));
@@ -1895,7 +1908,7 @@
     const qi = Number(d.qi);
     if (!Number.isFinite(qi) || qi <= 0) return null;
     const di = Math.max(1e-6, (Number(d.diPct) || 0) / 100);
-    const b = Math.max(0, Number(d.b) || 0);
+    const b = model === 'arps_exp' ? 0 : model === 'arps_harm' ? 1.0 : Math.max(0, Number(d.b) || 0);
     const dMin = Math.max(0, (Number(d.dMinPct) || 0) / 100);
     const d1Day = Math.max(1e-6, Number(d.d1Day ?? 0.035));
     const pleN = Math.max(0.01, Number(d.pleN ?? 0.35));
@@ -1903,7 +1916,8 @@
     const duongA = Math.max(1e-6, Number(d.duongA ?? 1.10));
     const duongM = Math.max(1.001, Number(d.duongM ?? 1.14));
 
-    const useMod = model === 'arps' && b > 0 && dMin > 0 && dMin < di;
+    const isArpsHyp = model === 'arps_hyp' || model === 'arps';
+    const useMod = isArpsHyp && b > 0 && dMin > 0 && dMin < di;
     const tSwitch = useMod ? (di / dMin - 1.0) / (b * di) : null;
     const qSwitch = useMod ? qi * ((1.0 + b * di * tSwitch) ** (-1.0 / b)) : null;
 
@@ -1948,7 +1962,10 @@
 
   function renderDca(ws) {
     const d = state.dca, isOil = d.fluid === 'oil';
-    const model = d.model || 'arps';
+    const rawModel = d.model || 'arps_hyp';
+    const model = rawModel === 'arps'
+      ? (d.b === 0 ? 'arps_exp' : (Math.abs((d.b || 0) - 1) < 1e-6 && !(d.dMinPct > 0)) ? 'arps_harm' : 'arps_hyp')
+      : rawModel;
     const d1Day = d.d1Day ?? 0.035;
     const pleN = d.pleN ?? 0.35;
     const dInfDay = d.dInfDay ?? 0.00015;
@@ -1957,7 +1974,7 @@
     const fitFromPeak = d.fitFromPeak !== false;
     const overlayFits = d.overlayFits !== false;
     const showCum = d.showCum !== false;
-    const visibleFits = d.visibleFits || (d.visibleFits = { arps_exp: true, arps_hyp: true, ple: true, duong: true });
+    const visibleFits = d.visibleFits || (d.visibleFits = { arps_exp: true, arps_hyp: true, arps_harm: true, ple: true, duong: true });
     const hasHistory = Array.isArray(d.history) && d.history.length >= 4;
 
     const rateFn = isOil ? toDisp.oilRate : toDisp.gasRate;
@@ -1967,13 +1984,14 @@
     const cUnit = isOil ? unitLabel.oilVolMM() : unitLabel.gasVolBcf();
 
     const MODEL_STYLE = {
-      arps_exp: { shortLabel: 'Exp', color: '#64748b', dash: '3 3' },
-      arps_hyp: { shortLabel: 'Mod Hyp', color: '#c2410c', dash: '8 3' },
-      ple: { shortLabel: 'PLE', color: '#0284c7', dash: '5 4' },
-      duong: { shortLabel: 'Duong', color: '#15803d', dash: '9 3 2 3' },
+      arps_exp:  { shortLabel: 'Exp',   color: '#64748b', dash: '3 3' },
+      arps_hyp:  { shortLabel: 'Hyp',   color: '#c2410c', dash: '8 3' },
+      arps_harm: { shortLabel: 'Harm',  color: '#0f766e', dash: '5 2 1.5 2' },
+      ple:       { shortLabel: 'PLE',   color: '#0284c7', dash: '6 4' },
+      duong:     { shortLabel: 'Duong', color: '#15803d', dash: '10 3 2 3' },
     };
-    const activeKey = model === 'ple' ? 'ple' : model === 'duong' ? 'duong' : (d.b === 0 ? 'arps_exp' : 'arps_hyp');
-    const activeStyle = MODEL_STYLE[activeKey] || MODEL_STYLE.arps_hyp;
+    const activeKey = MODEL_STYLE[model] ? model : 'arps_hyp';
+    const activeStyle = MODEL_STYLE[activeKey];
 
     let resultsHtml = '';
     let tStartForEval = 0;
@@ -2006,6 +2024,10 @@
         r = C.pleDeclineAnalysis({ qi: d.qi, d1Day, n: pleN, dInfDay, qEcon: d.qEcon, tMaxYr: horizonRel, steps: 96 });
       } else if (model === 'duong') {
         r = C.duongDeclineAnalysis({ q1: d.qi, aDay: duongA, m: duongM, qEcon: d.qEcon, tMaxYr: horizonRel, steps: 96 });
+      } else if (model === 'arps_exp') {
+        r = C.arpsDeclineAnalysis({ qi: d.qi, diAnnual: d.diPct / 100, b: 0, qEcon: d.qEcon, tMaxYr: horizonRel, dMinAnnual: 0, steps: 96 });
+      } else if (model === 'arps_harm') {
+        r = C.arpsDeclineAnalysis({ qi: d.qi, diAnnual: d.diPct / 100, b: 1.0, qEcon: d.qEcon, tMaxYr: horizonRel, dMinAnnual: 0, steps: 96 });
       } else {
         r = C.arpsDeclineAnalysis({ qi: d.qi, diAnnual: d.diPct / 100, b: d.b, qEcon: d.qEcon, tMaxYr: horizonRel, dMinAnnual: d.dMinPct / 100, steps: 96 });
       }
@@ -2097,19 +2119,27 @@
         xFormat: (v) => fmt(v, 0),
       });
 
-      const subNote = model === 'arps' && r.switchTimeYr
+      const subNote = model === 'arps_hyp' && r.switchTimeYr
         ? ` · switch @ ${fmt(tStartYr + r.switchTimeYr, 1)} yr`
-        : model === 'ple'
-          ? ` · D∞ ≈ ${fmt(dInfDay * 365 * 100, 1)}%/yr`
-          : model === 'duong' && r.switchTimeYr
-            ? ` · peak @ ${fmt(r.switchTimeYr * 365, 1)} d`
-            : '';
+        : model === 'arps_exp'
+          ? ' · b = 0 (Exponential)'
+          : model === 'arps_harm'
+            ? ' · b = 1 (Harmonic)'
+            : model === 'ple'
+              ? ` · D∞ ≈ ${fmt(dInfDay * 365 * 100, 1)}%/yr`
+              : model === 'duong' && r.switchTimeYr
+                ? ` · peak @ ${fmt(r.switchTimeYr * 365, 1)} d`
+                : '';
 
       const formulaEq = model === 'ple'
         ? 'q(τ) = qi · exp(−D∞·τ − (D1 / n)·τ^n)   |   D(τ) = D∞ + D1·τ^(n − 1)   (τ in days)'
         : model === 'duong'
           ? 'q(τ) = q1 · τ^(−m) · exp[(a / (1 − m)) · (τ^(1 − m) − 1)]   |   Np(τ) = (q1 / a) · [exp(…) − 1]'
-          : 'q(t) = qi / (1 + b·Di·t)^(1/b)   |   Modified Hyperbolic switches to exponential at Dmin';
+          : model === 'arps_exp'
+            ? 'q(t) = qi · exp(−Di · t)   [b = 0, Exponential]   |   Np(t) = (qi − q) / Di'
+            : model === 'arps_harm'
+              ? 'q(t) = qi / (1 + Di · t)   [b = 1, Harmonic]   |   Np(t) = (qi / Di) · ln(1 + Di · t)'
+              : 'q(t) = qi / (1 + b·Di·t)^(1/b)   [0 < b < 1, Hyperbolic]   |   Switches to exp tail at Dmin if > 0';
 
       const kpi2 = fitRes
         ? `<div class="kpi-card"><div class="kpi-label">Remaining Reserves</div><div class="kpi-value">${remainingRes !== null ? fmt(cumFn(remainingRes), 2) : '—'}</div><div class="kpi-unit">${cUnit} · Hist Cum: ${fmt(cumFn(fitRes.histCumTotal), 2)}</div></div>`
@@ -2224,6 +2254,17 @@
         <div class="input-wrap"><input id="d-dm" type="number" step="any" value="${escapeHtml(duongM)}" /></div>
         <input id="d-dm-range" class="tune-slider" type="range" min="1.01" max="2.2" step="0.01" value="${Math.min(2.2, Math.max(1.01, duongM))}" />
       </div>
+    ` : (model === 'arps_exp' || model === 'arps_harm') ? `
+      ${fieldHtml('d-qi', 'Initial Rate (qi)', fmtInput(rateFn(d.qi)), rUnit)}
+      <div class="field full">
+        <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;"><label for="d-di">Initial Decline (Di)</label><span class="field-unit" style="font-size:11px;color:var(--text-muted);">%/yr nom.</span></div>
+        <div class="input-wrap"><input id="d-di" type="number" step="any" value="${escapeHtml(d.diPct)}" /></div>
+        <input id="d-di-range" class="tune-slider" type="range" min="1" max="200" step="0.5" value="${Math.min(200, Math.max(1, d.diPct))}" />
+      </div>
+      <div class="field full">
+        <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;"><label>Arps Exponent (b)</label><span class="field-unit" style="font-size:11px;color:var(--text-muted);">${model === 'arps_exp' ? 'Fixed: Exponential' : 'Fixed: Harmonic'}</span></div>
+        <div class="input-wrap"><input type="text" readonly value="${model === 'arps_exp' ? 'b = 0  (Constant % decline)' : 'b = 1  (Harmonic decline)'}" style="background:var(--surface-alt);color:var(--text-muted);cursor:default;" /></div>
+      </div>
     ` : `
       ${fieldHtml('d-qi', 'Initial Rate (qi)', fmtInput(rateFn(d.qi)), rUnit)}
       <div class="field full">
@@ -2232,9 +2273,9 @@
         <input id="d-di-range" class="tune-slider" type="range" min="1" max="200" step="0.5" value="${Math.min(200, Math.max(1, d.diPct))}" />
       </div>
       <div class="field full">
-        <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;"><label for="d-b">Hyperbolic Exp. (b)</label><span class="field-unit" style="font-size:11px;color:var(--text-muted);">0 – 2</span></div>
+        <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;"><label for="d-b">Hyperbolic Exp. (b)</label><span class="field-unit" style="font-size:11px;color:var(--text-muted);">0 &lt; b &lt; 1 (or &gt;1 w/ Dmin)</span></div>
         <div class="input-wrap"><input id="d-b" type="number" step="any" value="${escapeHtml(d.b)}" /></div>
-        <input id="d-b-range" class="tune-slider" type="range" min="0" max="2" step="0.01" value="${Math.min(2, Math.max(0, d.b))}" />
+        <input id="d-b-range" class="tune-slider" type="range" min="0.01" max="0.99" step="0.01" value="${Math.min(0.99, Math.max(0.01, d.b))}" />
       </div>
     `;
 
@@ -2282,9 +2323,15 @@
               <div class="field full">
                 <label for="d-model">Decline Model</label>
                 <select id="d-model">
-                  <option value="arps" ${model === 'arps' ? 'selected' : ''}>Arps (Exp / Hyp / Mod Hyp)</option>
-                  <option value="ple" ${model === 'ple' ? 'selected' : ''}>Power Law Exponential — PLE (Ilk et al.)</option>
-                  <option value="duong" ${model === 'duong' ? 'selected' : ''}>Duong (2011 Fracture Flow)</option>
+                  <optgroup label="Arps Family (b = 0, 0–1, 1)">
+                    <option value="arps_exp" ${model === 'arps_exp' ? 'selected' : ''}>Arps Exponential (b = 0)</option>
+                    <option value="arps_hyp" ${model === 'arps_hyp' ? 'selected' : ''}>Arps Hyperbolic (0 &lt; b &lt; 1 / Mod Hyp)</option>
+                    <option value="arps_harm" ${model === 'arps_harm' ? 'selected' : ''}>Arps Harmonic (b = 1)</option>
+                  </optgroup>
+                  <optgroup label="Unconventional Flow Models">
+                    <option value="ple" ${model === 'ple' ? 'selected' : ''}>Power Law Exponential — PLE (Ilk et al.)</option>
+                    <option value="duong" ${model === 'duong' ? 'selected' : ''}>Duong (2011 Fracture Flow)</option>
+                  </optgroup>
                 </select>
               </div>
               ${hasHistory ? `
@@ -2299,7 +2346,7 @@
               <div class="workflow-step"><span class="workflow-num">3</span><span>Predict Future Performance</span></div>
               ${fieldHtml('d-qel', 'Economic Limit', fmtInput(rateFn(d.qEcon)), rUnit)}
               ${fieldHtml('d-tmax', 'Forecast Horizon', d.tMaxYr, 'years')}
-              ${model === 'arps' ? fieldHtml('d-dmin', 'Terminal Decline', d.dMinPct, '%/yr') : ''}
+              ${model === 'arps_hyp' ? fieldHtml('d-dmin', 'Terminal Decline', d.dMinPct, '%/yr') : ''}
             </div>
           </div>
         </div>
@@ -2427,7 +2474,15 @@
     }));
 
     bindPreset();
-    document.getElementById('d-model')?.addEventListener('change', (e) => { d.model = e.target.value; d.activeFitKey = null; render(); });
+    document.getElementById('d-model')?.addEventListener('change', (e) => {
+      const next = e.target.value;
+      d.model = next;
+      if (next === 'arps_exp') d.b = 0;
+      else if (next === 'arps_harm') d.b = 1.0;
+      else if (next === 'arps_hyp' && (d.b <= 0 || d.b >= 1)) d.b = 0.65;
+      d.activeFitKey = null;
+      render();
+    });
     ws.querySelectorAll('[data-dca-fluid]').forEach((b) => b.onclick = () => {
       if (b.dataset.dcaFluid !== d.fluid) {
         d.fluid = b.dataset.dcaFluid;
