@@ -83,6 +83,8 @@ function doPost(e) {
       var plainBody = [
         'Hello ' + engineer + ',',
         '',
+        'Thanks for your interest in the tool, for feedback, you may please email me (ramana.vinod567@gmail.com).',
+        '',
         'Here is your access password for the Oil & Gas Calculators engineering suite:',
         '',
         '    Access Password: ' + code,
@@ -105,6 +107,7 @@ function doPost(e) {
         '<div style="font-family:Arial,Helvetica,sans-serif;max-width:560px;color:#1c262e;line-height:1.5;">' +
         '<h2 style="margin:0 0 12px;color:#1d5a6d;">Oil &amp; Gas Calculators — Access Password</h2>' +
         '<p>Hello <strong>' + escapeHtml(engineer) + '</strong>,</p>' +
+        '<p>Thanks for your interest in the tool, for feedback, you may please email me (<a href="mailto:ramana.vinod567@gmail.com" style="color:#1d5a6d;">ramana.vinod567@gmail.com</a>).</p>' +
         '<p>Use the one-time suite password below to unlock access:</p>' +
         '<div style="background:#f3efe7;border:1px solid #dcd5c7;border-left:4px solid #1d5a6d;padding:12px 16px;margin:14px 0;font-size:20px;font-weight:700;letter-spacing:2px;color:#1c262e;">' +
         escapeHtml(code) +
@@ -130,7 +133,7 @@ function doPost(e) {
 
       return jsonResponse({
         ok: true,
-        message: 'Access password emailed to ' + email + ' (CC: ' + OWNER_CC_EMAIL + ').',
+        message: 'Access password emailed to ' + email + '.',
       });
     }
 

@@ -84,7 +84,7 @@
     const url = getEndpointUrl();
     if (!isEndpointConfigured()) {
       throw new Error(
-        `Email delivery endpoint is not configured yet. Deploy docs/apps_script/Code.gs and set APPS_SCRIPT_URL in docs/access.js to enable automatic password emails (CC: ${OWNER_CC_EMAIL}).`
+        'Email delivery endpoint is not configured yet. Deploy docs/apps_script/Code.gs and set APPS_SCRIPT_URL in docs/access.js to enable automatic password emails.'
       );
     }
     const resp = await fetch(url, {

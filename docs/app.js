@@ -3168,7 +3168,7 @@
       if (missingText.length > 0) {
         homeDraft.authError = `All details are mandatory to enter the suite: ${missingText.join(', ')}.`;
       } else {
-        homeDraft.authError = `Access password is required. Click "Generate Password" to receive it at ${homeDraft.email} (CC: ${PA?.OWNER_CC_EMAIL || 'ramana.vinod567@gmail.com'}).`;
+        homeDraft.authError = `Access password is required. Click "Generate Password" to receive it at ${homeDraft.email}.`;
       }
       homeDraft.pendingTarget = { disc, tool };
       state.view = 'home';
@@ -3264,7 +3264,7 @@
       `
       : `
         <div class="field full ${inv.has('password') ? 'is-invalid' : ''}">
-          <label for="home-password"><span>Access Password<span class="req-star">*</span></span> <span class="field-unit">Sent via email (CC: ramana.vinod567@gmail.com)</span></label>
+          <label for="home-password"><span>Access Password<span class="req-star">*</span></span> <span class="field-unit">Sent to your Email ID</span></label>
           <div class="home-pwd-row">
             <input id="home-password" type="text" required autocomplete="one-time-code" placeholder="Enter emailed password" value="${escapeHtml(homeDraft.password)}" />
             <button id="btn-gen-password" class="btn" type="button" ${homeDraft.isSending ? 'disabled' : ''}>${homeDraft.isSending ? 'Sending...' : 'Generate Password'}</button>
@@ -3335,7 +3335,7 @@
               </div>
             </form>
             <p class="field-hint" style="margin:10px 0 0;line-height:1.45;">
-              All fields (<span class="req-star">*</span>) and password verification are compulsory. Clicking <strong>Generate Password</strong> automatically emails your password with <code>ramana.vinod567@gmail.com</code> in copy.
+              All fields (<span class="req-star">*</span>) and password verification are compulsory. Click <strong>Generate Password</strong> to receive your suite access password by email.
             </p>
           </div>
         </div>
@@ -3402,9 +3402,9 @@
       homeDraft.authStatus = '';
       render();
       try {
-        const res = await PA.requestPassword(homeDraft);
+        await PA.requestPassword(homeDraft);
         homeDraft.isSending = false;
-        homeDraft.authStatus = res.message || `Access password sent to ${homeDraft.email} (CC: ${PA.OWNER_CC_EMAIL}). Enter it above to enter the suite.`;
+        homeDraft.authStatus = `Access password sent to ${homeDraft.email}. Enter it above to enter the suite.`;
         showToast('Password emailed');
         render();
         document.getElementById('home-password')?.focus();
