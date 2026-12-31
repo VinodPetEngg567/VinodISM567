@@ -4,7 +4,7 @@
 
   // Paste your deployed Google Apps Script Web App URL (https://script.google.com/macros/s/.../exec)
   // See docs/apps_script/SETUP.md for 5-minute setup instructions.
-  const APPS_SCRIPT_URL = '';
+  const APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbzvnsBBP3WQSRgisU0lpVNchUyhAif0qeR4ce818pB1WNjBv_xaKzpm6lvWLIg4sIRkbA/exec';
   const OWNER_CC_EMAIL = 'ramana.vinod567@gmail.com';
   const STORAGE_ACCESS = 'ogtc_access_grant_v1';
 
